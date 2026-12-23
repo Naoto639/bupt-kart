@@ -337,4 +337,20 @@ function makeFakeAudioContext() {
   const builtSizeMb = fs.statSync(__dirname + '/北邮飞车.html').size / (1024 * 1024)
   assert.ok(builtSizeMb < 4.5, 'Replacing 5.2MB sky.hdr must shrink single-file HTML below 4.5 MB, got ' + builtSizeMb.toFixed(2) + ' MB')
   console.log('UI-TEST Phase 5 PASSED | Bundle size:', builtSizeMb.toFixed(2), 'MB')
+
+  // === Phase 6: World-Scale Masonry UV & 4 Handcrafted Hero Landmarks ===
+  const lmMod = await loadEsm("export { T } from './engine.js'; export * from './landmarks.js'")
+  for (const fn of ['createFacadeMaterials', 'masonryBox', 'buildWestGate', 'buildJiaoYi', 'buildShaheLibrary', 'buildJiaziBell']) {
+    assert.equal(typeof lmMod[fn], 'function', 'landmarks.js must export ' + fn)
+  }
+  const tmpGrp = new lmMod.T.Group()
+  const dummySide = new lmMod.T.MeshBasicMaterial(), dummyRoof = new lmMod.T.MeshBasicMaterial()
+  // Wide front (100m) vs narrow side (20m) must receive proportional U spans (5:1 ratio, zero brick stretching!)
+  const mb = lmMod.masonryBox(tmpGrp, dummySide, dummyRoof, 0, 10, 0, 100, 20, 20, 5, 4)
+  const uv = mb.geometry.attributes.uv
+  const sideU = Math.max(...[0, 1, 2, 3].map(i => uv.getX(i))) // +X face width = d = 20 -> 20/5 = 4
+  const frontU = Math.max(...[16, 17, 18, 19].map(i => uv.getX(i))) // +Z face width = w = 100 -> 100/5 = 20
+  assert.ok(Math.abs(sideU - 4) < 0.01 && Math.abs(frontU - 20) < 0.01, `masonryBox world UV ratio wrong: sideU=${sideU}, frontU=${frontU}`)
+  assert.equal(mb.material[2], dummyRoof, 'Roof face (+Y) must use dedicated roofMat instead of stretched window facade')
+  console.log('UI-TEST Phase 6 PASSED')
 })().catch(e => { console.error(e); process.exit(1) })

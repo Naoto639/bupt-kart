@@ -1,55 +1,7 @@
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {T,V,PI,tau,cos,sin,atan2,hypot,min,max,abs,clamp,random as R,reset,group,box,orb,cyl,mesh,mat,texture,face,floor,sign,instancer,maps} from './engine'
 import {createSkyMaterial,bakeCampusShade,applyShadeToMaterial,createFoliageBaker} from './campus-art'
-
-function facade(kind,night=false){
- let t=texture(256,256,g=>{
-  if(night){
-   // Midnight campus buildings with glowing warm dorm amber & cool late-night lab cyan windows!
-   g.fillStyle=['#232136','#1a253d','#25293e','#2b1d2c'][kind];g.fillRect(0,0,256,256)
-   g.fillStyle='#35405c';g.fillRect(0,0,256,14);g.fillRect(0,232,256,24)
-   const cols=kind===1?3:2,rows=2
-   for(let ry=0;ry<rows;ry++)for(let rx=0;rx<cols;rx++){
-    const h=((rx*17+ry*31+kind*13)%11)
-    const litCol=h<5?'#ffdf80':h<7?'#64e8ff':h===7?'#ff98c8':'#141c2e'
-    const x=18+rx*(220/cols),y=28+ry*102,w=(220/cols)-16,hh=76
-    g.fillStyle='#101522';g.fillRect(x-3,y-3,w+6,hh+6)
-    g.fillStyle=litCol;g.fillRect(x,y,w,hh)
-    if(litCol!=='#141c2e'){
-     g.fillStyle='#ffffff66';g.fillRect(x+4,y+4,w-8,12)
-     g.fillStyle='#242c4455';g.fillRect(x+w/2-2,y,4,hh);g.fillRect(x,y+hh/2-2,w,4)
-    }
-   }
-   return
-  }
-  g.fillStyle=['#b9533c','#d9e2ec','#e6dfd2','#8e362c'][kind];g.fillRect(0,0,256,256)
-  if(kind===0||kind===3){
-   g.fillStyle=kind===0?'#d27a61':'#a94c40'
-   for(let y=0;y<256;y+=12){
-    g.fillRect(0,y,256,1)
-    for(let x=(y%24?16:0);x<256;x+=32)g.fillRect(x,y,1,12)
-   }
-  }
-  if(kind===1){
-   let gr=g.createLinearGradient(0,22,0,225)
-   gr.addColorStop(0,'#224a78');gr.addColorStop(.45,'#4c88b8');gr.addColorStop(1,'#96c8e0')
-   g.fillStyle=gr;g.fillRect(10,20,236,204)
-   g.fillStyle='#cdd8e4';g.fillRect(0,0,256,20);g.fillRect(0,224,256,32)
-   for(let x of [84,170])g.fillRect(x,18,6,210)
-   g.fillRect(10,118,236,5)
-   return
-  }
-  g.fillStyle='#ede5d4';g.fillRect(0,0,256,14);g.fillRect(0,228,256,28)
-  g.fillStyle='#f4efe4';g.fillRect(28,36,200,164)
-  g.fillStyle='#4f4944';g.fillRect(38,45,180,146)
-  let b=g.createLinearGradient(0,48,0,188)
-  b.addColorStop(0,'#1f3652');b.addColorStop(.45,'#3d658a');b.addColorStop(1,'#8ebdd1')
-  g.fillStyle=b;g.fillRect(44,54,168,132)
-  g.fillStyle='#e8e1d2';for(let x of [98,154])g.fillRect(x,46,6,144);g.fillRect(44,96,168,6)
-  g.fillStyle='#f7f2e8';g.fillRect(20,196,216,10)
- })
- t.wrapS=t.wrapT=T.RepeatWrapping;return t
-}
+import {createFacadeMaterials,masonryBox,buildWestGate,buildJiaoYi,buildShaheLibrary,buildJiaziBell} from './landmarks'
 
 function stadium(p,x,z,w,d,angle=0){
  const q=group(p,x,.02,z,angle)
@@ -91,16 +43,14 @@ function makeCourtTex(){
 }
 
 function architecture(p,mp,sh,nt,add,heroBoxes){
- const fac=[0,1,2,3].map(k=>facade(k,nt))
- const navy=nt?0x112b6e:0x0b2d6b,stone=nt?0x3a4663:0xeeeae0,cream=nt?0x465270:0xf6f1e4,glass=nt?0x2675b8:0x3976a8
+ const {mats:facMats,roof:roofMat}=createFacadeMaterials(nt)
+ const navy=nt?0x112b6e:0x0b2d6b,stone=nt?0x3a4663:0xeeeae0,cream=nt?0x465270:0xf6f1e4
 
  function building(x,z,w,d,h,a,kind,label='',rich=false,roofCol=0){
   heroBoxes.push([x,z,w,d,a])
   let q=group(p,x,0,z,a)
-  let m=fac[kind].clone();m.repeat.set(max(2,Math.round(w/4.2)),max(1,Math.round(h/4.0)));m.needsUpdate=true
-  // On night tracks, emissiveMap makes lit dorm/lab windows literally GLOW in the dark!
-  const bMat=nt?new T.MeshLambertMaterial({map:m,emissive:0xffffff,emissiveMap:m,emissiveIntensity:.62}):m
-  let s=box(q,bMat,0,h/2,0,w,h,d);s.castShadow=true;s.receiveShadow=true
+  // World-scale masonry UV: brick courses & windows stay physically uniform on all 4 walls!
+  masonryBox(q,facMats[kind],roofMat,0,h/2,0,w,h,d,4.6,4.1)
   box(q,nt?0x262e42:0xb8b2a6,0,.55,0,w+.5,1.1,d+.5)
   box(q,stone,0,h+.35,0,w+.8,.7,d+.8)
   if(roofCol)box(q,roofCol,0,h+1.1,0,w*.86,1.1,d*.82)
@@ -127,15 +77,8 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
 
  if(!sh){
   // === XITUCHENG REAL INTERIOR LANDMARKS ===
-  // 1. 北邮西门牌楼 (-242, 46) right behind start straight
-  const gateW=group(p,-242,0,46,PI/2)
-  for(let e of [-1,1]){
-   box(gateW,0xd9d4c7,e*11.5,4.8,0,3.2,9.6,3.2)
-   box(gateW,navy,e*11.5,9.9,0,3.8,.9,3.8)
-  }
-  box(gateW,navy,0,8.6,0,26.5,2.6,2.2)
-  box(gateW,0xffdf28,0,7.25,0,26.6,.22,2.3)
-  for(let e of [-1,1])face(gateW,sign('北京邮电大学 西门','#ffffff','#0b2d6b',640,120),0,8.65,e*1.15,17.5,2.1,e>0?0:PI)
+  // 1. Handcrafted 北邮西门牌坊 (-242, 46)
+  buildWestGate(p,heroBoxes,nt)
 
   // 2. 毛主席像中心花园广场 (-107, 63) right beside the West Gate central axis! (clear of z=44 & z=93 roads)
   floor(p,0xd9d3c5,-107,.03,63,34,24)
@@ -151,12 +94,8 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   box(motto,0xcfc8b8,0,1.7,0,8.4,3.4,1.3,.25)
   face(motto,sign('厚德博学  敬业乐群','#b2261e','#d7d0c0',512,110),0,1.9,.68,7.4,1.65,0)
 
-  // 4. 教一楼 (Classic BUPT Red-Brick Central Main Teaching Bldg at (-9, -39))
-  const j1=building(-9,-39,84,28,26,0,3,'教一楼',true,0x6e2a24)
-  box(j1,stone,0,28.5,0,22,4.2,16)
-  cyl(j1,0xffdf28,0,33,0,.32,5)
-  for(let i=-3;i<=3;i++)cyl(j1,stone,i*3.8,5.2,14.8,.45,10.4)
-  face(j1,sign('北京邮电大学 教一楼','#ffdf28','#0b2d6b',640,120),0,11.2,15.6,15,2.2,0)
+  // 4. Handcrafted 教一楼 (-9, -39)
+  buildJiaoYi(p,facMats,roofMat,heroBoxes,nt)
 
   // 5. 未来学习大楼 / 原老图书馆 (25, 34) + 音乐喷泉 (-24, 42)
   const fut=building(25,34,46,60,26,0,1,'未来学习大楼',true,navy)
@@ -199,7 +138,7 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   const hall=building(76,28,36,52,18,0,1,'科学会堂',true,navy)
   box(hall,0xf4f0e8,0,19.8,0,26,3.2,40,.6)
   const gym=group(p,158,0,-40,0)
-  box(gym,fac[1].clone(),0,9,0,88,18,58)
+  masonryBox(gym,facMats[1],roofMat,0,9,0,88,18,58,4.8,4.2)
   const arch=cyl(gym,0xdce4ee,0,18.5,0,29,88);arch.rotation.z=PI/2;arch.scale.set(14,88,29)
   face(gym,sign('北邮体育馆','#ffffff','#0b2d6b',512,112),-44.4,11,0,16,2.8,-PI/2)
   const sci=building(73,-286,62,56,42,0,1,'新科研楼',true,navy)
@@ -207,25 +146,16 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   stadium(p,174,107,88,156,0)
  }else{
   // === SHAHE HERO LANDMARKS ===
-  const lib=building(172,-240,76,66,30,.12,1,'沙河图书馆',true,navy)
-  box(lib,0xecf1f7,0,32.5,0,56,4.8,48)
-  box(lib,glass,0,15,34,60,24,2.2)
-  for(let i=-4;i<=4;i++)box(lib,0xf2ede4,i*6.8,15,35.2,1.1,28,1.2)
-  face(lib,sign('北京邮电大学 沙河图书馆','#ffdf28','#0b2d6b',768,120),0,29.5,35.5,24,2.8,0)
-  face(lib,sign('北京邮电大学 沙河图书馆','#ffdf28','#0b2d6b',768,120),0,29.5,-34.2,24,2.8,PI)
+  // 1. Handcrafted 沙河图书馆 (172, -240)
+  buildShaheLibrary(p,facMats,roofMat,heroBoxes,nt)
 
   const comp=building(218,-120,118,86,25,.28,1,'教学实验综合楼',true,0x1a4478)
   box(comp,0xf2eee6,0,26.5,0,108,2.2,26)
 
   building(78,-48,98,84,22,.32,0,'公共教学楼',true,0x7a392e)
 
-  // 甲子钟 (-185, -72) safely North-West of start straight
-  const bell=group(p,-185,0,-74,.35)
-  cyl(bell,0xd9d2c4,0,.45,0,6.5,.9)
-  for(let i=0;i<4;i++){let a=i*PI/2+PI/4;box(bell,0x8b2e24,cos(a)*2.8,4.6,sin(a)*2.8,.7,8.4,.7)}
-  box(bell,0x0b2d6b,0,9.2,0,7.8,1.2,7.8)
-  cyl(bell,0xd49b35,0,5.2,0,1.4,2.5)
-  face(bell,sign('甲  子  钟','#ffdf28','#0b2d6b',384,96),0,9.2,3.98,5.2,1.1,0)
+  // 2. Handcrafted 甲子钟亭 (-185, -74)
+  buildJiaziBell(p,heroBoxes,nt)
 
   const qr=texture(256,256,g=>{
    g.fillStyle=nt?'#0b1834':'#dcd8ce';g.fillRect(0,0,256,256)
