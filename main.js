@@ -3,7 +3,7 @@ import { scenery } from './world'
 import { racetrack } from './track'
 import { kart } from './kart'
 import { vehicle } from './bike'
-import { race, fmt, items, itemMeta, driverMeta, vehicleMeta } from './race'
+import { race, fmt, items, itemMeta, driverMeta, vehicleMeta, DRIFT_TIERS } from './race'
 import { activate, mute, sound, motor, bgm, menuBgm } from './audio'
 import { UI_ICONS, ITEM_ICON_KEYS, cleanLabel, stripNoticeEmoji, campusCode, formatRank, computeLiveDelta, formatLapDelta, buildBaseMap, drawMinimap } from './ui-assets'
 import { MENU_STAGES, createMenuCamera, applyCountdownSweep, updatePodiumCam } from './menu-cam'
@@ -351,8 +351,8 @@ function updateHudTelemetry(k, dt) {
   $('draftBar').classList.toggle('bus', (k.busDraft || 0) > (k.draft || 0) && (k.busDraft || 0) > 0.04)
   $('draftFill').style.width = clamp(draftVal * 100, 0, 100) + '%'
 
-  $('charge').style.width = clamp(100 * k.drift / 2.5, 0, 100) + '%'
-  $('charge').style.background = k.drift > 2.05 ? '#c86bff' : k.drift > 1.30 ? '#ffba1a' : k.drift > 0.55 ? '#00e5ff' : '#ffffff'
+  $('charge').style.width = clamp(100 * k.drift / 2.0, 0, 100) + '%'
+  $('charge').style.background = k.drift > DRIFT_TIERS[2] ? '#c86bff' : k.drift > DRIFT_TIERS[1] ? '#ffba1a' : k.drift >= DRIFT_TIERS[0] ? '#00e5ff' : '#ffffff'
 
   show('item', !runs.timeTrial)
   show('tItem', !runs.timeTrial)
@@ -436,11 +436,11 @@ function updateRaceFx(k) {
     }
     fx.stroke()
   }
-  if (view !== 2 && (k.drift > 0.13 || k.boost || k.ult > 0)) {
-    fx.lineWidth = k.drift > 2.05 ? 4.2 : 3
-    fx.strokeStyle = k.ult > 0 ? '#00e5ff' : k.boost ? '#7cf7ff' : k.drift > 2.05 ? '#c86bff' : k.drift > 1.30 ? '#ffba1a' : '#00e5ff'
+  if (view !== 2 && (k.drift > 0.12 || k.boost || k.ult > 0)) {
+    fx.lineWidth = k.drift > DRIFT_TIERS[2] ? 4.2 : 3
+    fx.strokeStyle = k.ult > 0 ? '#00e5ff' : k.boost ? '#7cf7ff' : k.drift > DRIFT_TIERS[2] ? '#c86bff' : k.drift > DRIFT_TIERS[1] ? '#ffba1a' : '#00e5ff'
     for (const side of [-1, 1]) {
-      for (let j = 0; j < (k.drift > 2.05 ? 18 : 13); j++) {
+      for (let j = 0; j < (k.drift > DRIFT_TIERS[2] ? 18 : 13); j++) {
         const r = wrap(now * 3.4 + j * 0.15, 1)
         const px = w / 2 + side * h * (0.102 + r * (0.085 + 0.04 * sin(j * 132)))
         const py = h * ((view === 1 ? 0.735 : 0.78) + r * 0.19 + 0.04 * sin(j * 26))
@@ -806,8 +806,11 @@ function frame(ms) {
     now += dt
     if (state === 'menu' || (state === 'guide' && archiveOrigin === 'hub')) {
       updateMenuCam(dt)
+      const vObj = titles[mode * drivers.length + who]
+      courseArt.setShowcase(vObj?.root.position, vObj?.root.rotation.y || 0, !!vObj)
       renderMenuFx(dt)
     } else if (state === 'celebrate') {
+      courseArt.setShowcase(null, 0, false)
       finishTimer -= dt
       const k = runs.me, v = c.at(k.s, k.d), ang = v.angle + PI + (1.65 - finishTimer) * 1.55
       k.model.animate(now, 0, false, false, 0, 1, 1, k.s, k.road, 0, 4)
@@ -828,9 +831,11 @@ function frame(ms) {
     } else if (state === 'end' && runs) {
       endElapsed += dt
       runs.me.model.animate(now, 0, false, false, 0, 1, 1, runs.me.s, runs.me.road, 0, 4)
+      courseArt.setShowcase(runs.me.model.root.position, runs.me.model.root.rotation.y, true)
       updatePodiumCam(cam, runs.me, c, now, endElapsed, portrait, isReducedMotion())
       renderMenuFx(dt, 'archives')
     } else if (state === 'race') {
+      courseArt.setShowcase(null, 0, false)
       messageTime -= dt
       const activeKeys = autoGas && !keys.KeyS && !keys.ArrowDown ? { ...keys, KeyW: true } : keys
       for (let t = dt; t > 0; t -= 1 / 120) runs.advance(min(t, 1 / 120), activeKeys)

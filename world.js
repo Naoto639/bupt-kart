@@ -1,11 +1,6 @@
-import skyfile from './sky.hdr'
-import {RGBELoader} from 'three/addons/loaders/RGBELoader.js'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {T,V,PI,tau,cos,sin,atan2,hypot,min,max,abs,clamp,random as R,reset,group,box,orb,cyl,mesh,mat,texture,face,floor,sign,instancer,maps} from './engine'
-
-const hdr=new RGBELoader().parse(skyfile.buffer)
-const panorama=new T.DataTexture(hdr.data,hdr.width,hdr.height,T.RGBAFormat,hdr.type)
-panorama.flipY=true;panorama.magFilter=panorama.minFilter=T.LinearFilter;panorama.needsUpdate=true
+import {createSkyMaterial,bakeCampusShade,applyShadeToMaterial,createFoliageBaker} from './campus-art'
 
 function facade(kind,night=false){
  let t=texture(256,256,g=>{
@@ -95,11 +90,12 @@ function makeCourtTex(){
  })
 }
 
-function architecture(p,mp,sh,nt,add){
+function architecture(p,mp,sh,nt,add,heroBoxes){
  const fac=[0,1,2,3].map(k=>facade(k,nt))
  const navy=nt?0x112b6e:0x0b2d6b,stone=nt?0x3a4663:0xeeeae0,cream=nt?0x465270:0xf6f1e4,glass=nt?0x2675b8:0x3976a8
 
  function building(x,z,w,d,h,a,kind,label='',rich=false,roofCol=0){
+  heroBoxes.push([x,z,w,d,a])
   let q=group(p,x,0,z,a)
   let m=fac[kind].clone();m.repeat.set(max(2,Math.round(w/4.2)),max(1,Math.round(h/4.0)));m.needsUpdate=true
   // On night tracks, emissiveMap makes lit dorm/lab windows literally GLOW in the dark!
@@ -272,46 +268,9 @@ function architecture(p,mp,sh,nt,add){
 export function scenery(scene,c){
  reset()
  const {at,width:W,length:L}=c,sh=c.campus===1,nt=!!c.night,mp=maps[c.campus],p=group(scene),{add,bake}=instancer(p)
- let sky=new T.ShaderMaterial({
-  side:T.BackSide,depthWrite:false,
-  uniforms:{
-   pan:{value:panorama},eve:{value:sh?1:0},nt:{value:nt?1:0},
-   zen:{value:new T.Color(nt?(sh?0x04071a:0x050a20):(sh?0x3b4ba8:0x1068d8))},
-   low:{value:new T.Color(nt?(sh?0x22174a:0x142454):(sh?0xffcf88:0xfff4d6))},
-   mid:{value:new T.Color(nt?(sh?0x0f1a4d:0x0c1b46):(sh?0xfc8d7a:0x78d5ff))}
-  },
-  vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader:`uniform sampler2D pan;uniform float eve,nt;uniform vec3 zen,low,mid;varying vec3 dir;void main(){
-   vec3 d=normalize(dir);float t=max(0.,d.y);
-   vec3 col=mix(mix(low,mid,smoothstep(0.,.24,t)),zen,smoothstep(.16,.70,t));
-   if(nt>0.5){
-    // Starry midnight sky + luminous full moon + subtle Shahe aurora ribbon!
-    vec3 moonDir=normalize(vec3(eve>.5?.42:-.48,eve>.5?.34:.42,eve>.5?.84:.76));
-    float md=dot(d,moonDir);
-    col+=vec3(.95,.96,1.)*smoothstep(.9965,.9982,md)*1.35;
-    col+=vec3(.38,.54,.95)*pow(max(md,0.),28.)*.45;
-    // Crisp pinpoint twinkling stars (circular soft dots instead of blocky grid squares!)
-    vec2 sp=vec2(atan(d.z,d.x)*58.,asin(clamp(d.y,-1.,1.))*58.);
-    vec2 sg=floor(sp),sf=fract(sp)-.5;
-    float shash=fract(sin(dot(sg,vec2(127.1,311.7)))*43758.5453);
-    float starDot=smoothstep(.20,.04,length(sf))*step(.972,shash);
-    col+=vec3(.92,.96,1.)*starDot*smoothstep(.08,.30,t)*1.15;
-    if(eve>0.5){
-     float aur=sin(d.x*7.+d.z*5.)*.5+.5;
-     col+=mix(vec3(.08,.75,.68),vec3(.65,.22,.92),aur)*smoothstep(.12,.38,t)*smoothstep(.65,.28,t)*.28;
-    }
-   }else{
-    float a=dot(d,normalize(vec3(-.55,eve>.5?.18:.34,.75)));
-    col+=vec3(1.,.74,.36)*pow(max(a,0.),eve>.5?32.:48.)*(eve>.5?.65:.42);
-    vec2 uv=vec2(atan(d.z,d.x)*.15915494+.5,asin(d.y)*.31830989+.5);
-    vec3 env=texture2D(pan,uv).rgb;env=env/(.31+env);
-    env=mix(env,env*vec3(1.32,.74,.62),eve);
-    col=mix(col,env,(.7-.22*eve)*smoothstep(.0,.18,t));
-   }
-   gl_FragColor=vec4(col,1.);
-   #include <colorspace_fragment>
-  }`
- })
+ const foliage=createFoliageBaker(p,nt)
+ const heroBoxes=[],treeSpots=[]
+ const sky=createSkyMaterial(sh,nt)
  let dome=mesh(p,new T.SphereGeometry(1180,32,18),sky)
  scene.fog=new T.FogExp2(nt?(sh?0x11183b:0x0c1836):(sh?0xfed5a8:0xcbeafa),nt?.00205:(sh?.00165:.00185))
  scene.add(new T.HemisphereLight(nt?0x6688cc:(sh?0xffeadf:0xfffaf2),nt?0x241d42:(sh?0x9d94b2:0xb8c2d6),nt?1.25:1.65))
@@ -324,6 +283,12 @@ export function scenery(scene,c){
  Object.assign(sun.shadow.camera,{left:-sr,right:sr,top:sr,bottom:-sr,near:10,far:1050})
  sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.00035;sun.shadow.normalBias=.1;sun.shadow.autoUpdate=false;sun.shadow.needsUpdate=true
 
+ // Studio-style showcase key & cyan rim lights (enabled ONLY in menu & victory podium -> zero race cost!)
+ const showcaseRig=group(p)
+ const scKey=new T.PointLight(0xfff1dc,nt?16:7.5,12,2),scRim=new T.PointLight(0x52ecff,nt?14:6.5,11,2)
+ scKey.position.set(2.3,3.1,2.9);scRim.position.set(-2.6,2.2,-2.2)
+ showcaseRig.add(scKey,scRim);showcaseRig.visible=false
+
  let grass=texture(512,512,g=>{
   g.fillStyle=nt?'#192b28':(sh?'#7da348':'#7aa446');g.fillRect(0,0,512,512)
   for(let j=0;j<55000;j++){
@@ -332,7 +297,8 @@ export function scenery(scene,c){
   }
  })
  grass.wrapS=grass.wrapT=T.RepeatWrapping;grass.repeat.set(240,240);grass.anisotropy=4
- let ground=floor(p,grass,0,-.18,0,2600,2600);ground.receiveShadow=true
+ const grassMat=new T.MeshLambertMaterial({map:grass})
+ let ground=floor(p,grassMat,0,-.18,0,2600,2600);ground.receiveShadow=true
 
  let water=null
  if(mp.lake.length){
@@ -382,7 +348,7 @@ export function scenery(scene,c){
   add('box',nt?(w<=2.8?0x2b3650:0x1b2236):(w<=2.8?0xd4cab8:w>=7?0x575d66:0x7c838e),(x+u)/2,-.07,(z+v)/2,w,.09,hypot(u-x,v-z)+.6,atan2(u-x,v-z))
  }
 
- architecture(p,mp,sh,nt,add)
+ architecture(p,mp,sh,nt,add,heroBoxes)
 
  for(let j=0;j<42;j++){
   let a=tau*j/42,r=680+R()*190,x=sin(a)*r,z=cos(a)*r
@@ -391,22 +357,42 @@ export function scenery(scene,c){
  }
 
  function ginkgo(x,z,h){
-  add('pole',0x6c5a4b,x,h*.44,z,.24,h*.88,.24)
+  treeSpots.push([x,z,h*.44])
+  add('pole',0x665140,x,h*.36,z,.24,h*.72,.24)
+  for(let b=0;b<2;b++){
+   const ba=b*PI+R()*1.2
+   add('pole',0x6f5946,x+sin(ba)*.65,h*.64,z+cos(ba)*.65,.12,h*.34,.12,ba,.42,0)
+  }
+  const cols=[0xf7c928,0xffdc42,0xebb01e,0xffe46b,0xdf9f18]
   for(let i=0;i<5;i++){
-   let y=h*(.52+i*.13),rad=h*(.38-i*.045)
-   add('soft',[0xf5c828,0xffd63b,0xe8ac1e,0xf7d046,0xdca01a][i%5],x+(R()-.5)*.9,y,z+(R()-.5)*.9,rad,h*.19,rad,i*1.3)
+   const ang=i*2.4+R()*.5,off=i<4?h*.16:0,rad=h*(i<4?.56:.46),sy=h*(i<4?.34:.30)
+   const y=max(2.6+sy*.48,h*(.58+i*.10))
+   foliage.push('ginkgo',cols[i%5],x+sin(ang)*off,y,z+cos(ang)*off,rad,sy,rad,ang)
   }
  }
  function scholarTree(x,z,h){
-  add('pole',0x664e3c,x,h*.42,z,.32,h*.84,.32)
-  for(let i=0;i<6;i++){
-   let a=i*2.2,d=i<5?h*.28:0
-   add('soft',[0x3a7d34,0x549338,0x6ea137,0x8eab34,0xc8ae32,0x438236][i],x+sin(a)*d,h*(i<5?.76+R()*.25:1.08),z+cos(a)*d,h*.32,h*.26,h*.32,a)
+  treeSpots.push([x,z,h*.48])
+  add('pole',0x5e4736,x,h*.35,z,.30,h*.70,.30)
+  for(let b=0;b<3;b++){
+   const ba=b*tau/3+R()*.6
+   add('pole',0x68503d,x+sin(ba)*.85,h*.62,z+cos(ba)*.85,.14,h*.36,.14,ba,.48,0)
+  }
+  const cols=[0x3a7d34,0x52953a,0x6ea63c,0x89ae38,0xc4b034,0x458438]
+  for(let i=0;i<5;i++){
+   const a=i*2.3+R()*.4,d=i<4?h*.22:0,rad=h*(i<4?.58:.50),sy=h*.38
+   const y=max(2.6+sy*.48,h*(i<4?.68+R()*.14:.94))
+   foliage.push('scholar',cols[i%6],x+sin(a)*d,y,z+cos(a)*d,rad,sy,rad,a)
   }
  }
  function pine(x,z,h){
-  add('pole',0x5f4432,x,h*.3,z,.22,h*.6,.22)
-  for(let i=0;i<4;i++)add('leaf',[0x1e5c38,0x276b40,0x1d5232,0x2e7545][i],x,h*(.42+i*.19),z,h*(.30-i*.055),h*.28,h*(.30-i*.055),i*.8)
+  treeSpots.push([x,z,h*.36])
+  add('pole',0x5a3f2d,x,h*.32,z,.22,h*.64,.22)
+  const cols=[0x1d5b36,0x276e42,0x1f5434,0x2f7948]
+  for(let i=0;i<4;i++){
+   const rad=h*(.46-i*.065),sy=h*.28
+   const y=max(2.6+sy*.48,h*(.52+i*.15))
+   foliage.push('pine',cols[i],x,y,z,rad,sy,rad,i*1.1)
+  }
  }
 
  for(let i=0;i<(sh?560:340);i++){
@@ -443,7 +429,11 @@ export function scenery(scene,c){
   }
  }
 
+ const shade=bakeCampusShade(mp,heroBoxes,treeSpots,sh,nt)
+ c.shade=shade
+ applyShadeToMaterial(grassMat,shade,'bupt_ground')
  bake()
+ foliage.bake()
 
  // === Dynamic Seasonal & Night Atmosphere Layer ===
  const amb=group(scene),dummy=new T.Object3D()
@@ -504,7 +494,12 @@ export function scenery(scene,c){
 
  return {
   p,dome,
+  setShowcase(pos,yaw,on){
+   showcaseRig.visible=!!(on&&pos)
+   if(on&&pos){showcaseRig.position.copy(pos);showcaseRig.rotation.y=yaw}
+  },
   update(t,cam){
+   sky.uniforms.time.value=t
    if(water)water.material.uniforms.time.value=t
    dome.position.copy(cam.position)
    if(fountainJets.length){

@@ -17,7 +17,7 @@ function findBrowser(){
  try{
   const p=await b.newPage({viewport:{width:900,height:540}})
   p.on('pageerror',e=>{console.error('PAGEERROR:',e);process.exitCode=1})
-  await p.goto(pathToFileURL('奶蛙飞车-北邮版.html')+'#qa')
+  await p.goto(pathToFileURL('北邮飞车.html')+'#qa')
   for(let index of [0,1,2,3]){
    const blocks=await p.evaluate(i=>{
     qa.home();qa.load(i);let {c,T,env}=qa,blocks=[],m=new T.Matrix4()

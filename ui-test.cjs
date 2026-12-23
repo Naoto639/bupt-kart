@@ -324,4 +324,17 @@ function makeFakeAudioContext() {
   assert.equal(audioMod.getBgmState().running, false)
   assert.equal(audioMod.getBgmState().fast, false)
   console.log('UI-TEST Phase 4 PASSED')
+
+  // === Phase 5: Procedural Sky (no sky.hdr bloat!), Baked Campus AO & Leaf-Spray Foliage ===
+  const artMod = await loadEsm("export * from './campus-art.js'")
+  for (const fn of ['createSkyMaterial', 'bakeCampusShade', 'applyShadeToMaterial', 'createFoliageBaker']) {
+    assert.equal(typeof artMod[fn], 'function', 'campus-art.js must export ' + fn)
+  }
+  const daySky = artMod.createSkyMaterial(false, false)
+  assert.ok(daySky.uniforms.time && daySky.fragmentShader.includes('fbm'), 'Procedural sky must include animated FBM clouds')
+  assert.ok(/<title>北邮飞车 \| BUPT KART<\/title>/.test(html), 'index.html title must be 北邮飞车 | BUPT KART')
+  assert.ok(!html.includes('奶蛙飞车'), 'index.html must not contain old game title 奶蛙飞车')
+  const builtSizeMb = fs.statSync(__dirname + '/北邮飞车.html').size / (1024 * 1024)
+  assert.ok(builtSizeMb < 4.5, 'Replacing 5.2MB sky.hdr must shrink single-file HTML below 4.5 MB, got ' + builtSizeMb.toFixed(2) + ' MB')
+  console.log('UI-TEST Phase 5 PASSED | Bundle size:', builtSizeMb.toFixed(2), 'MB')
 })().catch(e => { console.error(e); process.exit(1) })

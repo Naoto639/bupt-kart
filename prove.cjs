@@ -28,7 +28,7 @@ function rectsOverlap(a, b, pad = -0.5) {
     p.on('pageerror', e => errors.push(e.message))
     p.on('request', r => { if (/^https?:/.test(r.url())) errors.push('REMOTE_REQ:' + r.url()) })
 
-    await p.goto(pathToFileURL(process.argv[2] || '奶蛙飞车-北邮版.html') + '#qa')
+    await p.goto(pathToFileURL(process.argv[2] || '北邮飞车.html') + '#qa')
     await p.waitForTimeout(300)
 
     // 0. Verify P3R 5-stage multi-stage menu clicks & 3D camera rig choreography
@@ -383,13 +383,64 @@ function rectsOverlap(a, b, pad = -0.5) {
       qa.start(); qa.sim(4.5, { KeyW: true })
       qa.sim(0.05, { KeyW: true, Space: true })
       const bikeHopJump = qa.r.me.jump
-      return { noSteerWallHits, launchV, topV, bikeHopJump }
+
+      // Verify smooth wall-slide (zero reverse whip when grazing right wall!)
+      qa.home(); qa.load(1); qa.setGameMode(1); qa.choose(0)
+      document.querySelectorAll('#vehicles button')[0].click()
+      qa.start(); qa.sim(4.5, { KeyW: true }); qa.tele(800); qa.r.me.d = 2.0; qa.r.me.psi = 0.22; qa.r.me.bump = 0
+      let minPsiAfterRightHit = 99, hitTriggered = false
+      for (let s = 0; s < 35; s++) {
+        qa.sim(0.03, { KeyW: true })
+        if (qa.r.me.wallHits > 0) { hitTriggered = true; minPsiAfterRightHit = Math.min(minPsiAfterRightHit, qa.r.me.psi) }
+      }
+
+      // Verify controllable arcade drift: easy entry, capped angle, counter-steer widens line, release triggers boost!
+      qa.home(); qa.load(1); qa.setGameMode(1); qa.choose(0)
+      document.querySelectorAll('#vehicles button')[0].click()
+      qa.start(); qa.sim(4.5, { KeyW: true }); qa.tele(800); qa.r.me.d = -1.5; qa.r.me.psi = 0; qa.r.me.boost = 0
+      qa.sim(0.55, { KeyW: true, KeyD: true, Space: true })
+      const driftMid = { dir: qa.r.me.driftDir, charge: qa.r.me.drift, psi: qa.r.me.psi }
+      qa.sim(0.30, { KeyW: true, KeyA: true, Space: true }) // counter-steer widens arc while keeping drift alive!
+      const driftCounter = { dir: qa.r.me.driftDir, charge: qa.r.me.drift, psi: qa.r.me.psi }
+      qa.sim(0.05, { KeyW: true }) // release Space -> triggers mini-turbo!
+      const driftRelease = { boost: qa.r.me.boost, boosts: qa.r.stats.driftBoosts }
+
+      // Verify vehicle-true hitboxes: slim Bike (0.36m) & Scooter (0.44m) clear road edge & side-by-side gaps that Kart (0.88m) hits!
+      const edgeWallHits = [], sideCarHits = []
+      for (const vMode of [0, 1, 2]) {
+        qa.home(); qa.load(1); qa.setGameMode(0); qa.choose(0)
+        document.querySelectorAll('#vehicles button')[vMode].click()
+        qa.start(); qa.sim(3.5, { KeyW: true }); qa.tele(800)
+        // Test 1: driving along d = W - 0.15 (inside clean asphalt!) -> Kart clips outer wall, Bike & Scooter clear cleanly
+        qa.r.me.d = qa.c.width - 0.15; qa.r.me.psi = 0; qa.r.me.bump = 0; qa.r.me.wallHits = 0
+        qa.sim(0.12, { KeyW: true })
+        edgeWallHits.push(qa.r.me.wallHits)
+        // Test 2: rival with active firewall shield at Δd = 1.15m -> Kart collides (1.76m), Bike (0.72m) & Scooter (0.88m) pass cleanly!
+        qa.r.me.d = 0; qa.r.me.psi = 0; qa.r.me.spin = 0; qa.r.me.inv = 0; qa.r.me.shield = 0
+        const rival = qa.r.cars[1]
+        rival.s = qa.r.me.s; rival.d = 1.15; rival.psi = 0; rival.jump = 0; rival.shield = 5; rival.v = qa.r.me.v
+        qa.sim(0.05, { KeyW: true })
+        sideCarHits.push(qa.r.me.spin > 0 ? 1 : 0)
+      }
+
+      return { noSteerWallHits, launchV, topV, bikeHopJump, hitTriggered, minPsiAfterRightHit, driftMid, driftCounter, driftRelease, edgeWallHits, sideCarHits }
     })
     console.log('PHYSICS_CHECK:', JSON.stringify(physCheck))
     assert.ok(physCheck.noSteerWallHits >= 1, 'Auto-turn still active!')
     assert.ok(physCheck.launchV[2] > physCheck.launchV[0] * 1.25, 'E-Scooter must accelerate faster than Kart')
     assert.ok(physCheck.topV[0] > physCheck.topV[2] && physCheck.topV[2] > physCheck.topV[1], 'Top speed order must be Kart > Scooter > Bike')
     assert.ok(physCheck.bikeHopJump > 0.4, 'Campus Bike straight-line Space Bunny Hop failed')
+    assert.equal(physCheck.hitTriggered, true, 'Wall-slide test must trigger right wall contact')
+    assert.ok(physCheck.minPsiAfterRightHit > -0.05, 'Wall collision must smoothly slide parallel without reverse-whip snap, got minPsi=' + physCheck.minPsiAfterRightHit)
+    assert.equal(physCheck.driftMid.dir, 1, 'Right drift must lock cleanly')
+    assert.ok(physCheck.driftMid.charge >= 0.42, 'Blue drift charge must build cleanly within 0.55s, got ' + physCheck.driftMid.charge)
+    assert.ok(physCheck.driftMid.psi <= 0.46, 'Drift heading must stay capped instead of overspinning into inner wall, got ' + physCheck.driftMid.psi)
+    assert.equal(physCheck.driftCounter.dir, 1, 'Counter-steering while holding Space must preserve active drift')
+    assert.ok(physCheck.driftCounter.psi < physCheck.driftMid.psi - 0.04, 'Counter-steering during drift must genuinely widen/straighten line')
+    assert.ok(physCheck.driftCounter.charge > physCheck.driftMid.charge, 'Counter-steering during drift must keep charging turbo')
+    assert.ok(physCheck.driftRelease.boost > 0.6 && physCheck.driftRelease.boosts >= 1, 'Releasing charged drift must fire Mini-Turbo boost')
+    assert.deepEqual(physCheck.edgeWallHits, [1, 0, 0], 'Bike & Scooter must clear asphalt edge without phantom kart-width wall collision')
+    assert.deepEqual(physCheck.sideCarHits, [1, 0, 0], 'Bike & Scooter must pass side-by-side at 1.15m gap without phantom kart-width collision')
 
     // 4. Full manual-steering E2E races across ALL 6 drivers x ALL 4 tracks x ALL 3 vehicles x BOTH modes!
     const roster = [[0, '奶蛙', '#frog'], [1, '奶龙', '#dragon'], [2, '奶豆', '#doubao'], [3, '美团袋鼠', '#meituan'], [4, '牛来', '#niulai'], [5, '牢大', '#kobe']]

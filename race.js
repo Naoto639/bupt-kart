@@ -30,19 +30,19 @@ export const vehicleMeta=[
   name:'卡丁车',short:'极速漂移',
   bars:[95,62,68], // [topSpeed, accel, handling]
   perk:'极速最高，漂移蓄力更快，涡轮加速时间更长。',
-  speedMult:1.12,accelMult:0.88,turnRate:1.78,driftCharge:1.35,driftBoost:1.45,bumpSlow:0.90,wallRecover:0.54
+  speedMult:1.12,accelMult:0.88,turnRate:1.78,driftCharge:1.35,driftBoost:1.45,bumpSlow:0.90,wallRecover:0.54,halfW:0.88,halfL:1.18
  },
  {
   name:'校园单车',short:'灵巧兔跳',
   bars:[66,74,98],
   perk:'转向最灵活不甩尾，直道轻点空格可兔跳越过减速带和陷阱。',
-  speedMult:0.85,accelMult:0.96,turnRate:2.55,driftCharge:0.85,driftBoost:0.90,bumpSlow:0.93,wallRecover:0.62
+  speedMult:0.85,accelMult:0.96,turnRate:2.55,driftCharge:0.85,driftBoost:0.90,bumpSlow:0.93,wallRecover:0.62,halfW:0.36,halfL:1.05
  },
  {
   name:'电动车',short:'起步减震',
   bars:[82,99,78],
   perk:'起步提速最快，强力减震无视减速带掉速。',
-  speedMult:0.96,accelMult:1.65,turnRate:2.05,driftCharge:1.05,driftBoost:1.05,bumpSlow:1.00,wallRecover:0.70
+  speedMult:0.96,accelMult:1.65,turnRate:2.05,driftCharge:1.05,driftBoost:1.05,bumpSlow:1.00,wallRecover:0.70,halfW:0.44,halfL:1.02
  }
 ]
 
@@ -54,6 +54,7 @@ export const driverMeta=[
  {id:'niulai',name:'牛来',num:'25',role:'漂移型',skill:'妈妈——！有小绳头！',shout:'妈妈——！后面有小绳头！！',passive:'漂移蓄力更快，更容易出高阶加速',desc:'连续 2 段腾空跃过障碍并在身后丢下绊脚石头，末段开启护盾。',stats:[30.5,.68,1.04]},
  {id:'kobe',name:'牢大',num:'24',role:'爆发型',skill:'Man! What Can I Say',shout:'Man! What Can I Say! Mamba Out!',passive:'起步和低速提速全场最快',desc:'瞬间爆发强力冲刺，顶开身旁对手，擦碰护栏几乎不掉速。',stats:[30.8,.71,1.00]}
 ]
+export const DRIFT_TIERS=[.42,1.05,1.75]
 export const fmt=t=>[Math.floor(t/60),Math.floor(t%60),Math.floor(t*100)%100].map(x=>String(x).padStart(2,'0')).join(':').replace(/:(\d\d)$/,'.$1')
 
 // gameMode: 0 = 6-car Competitive Race, 1 = Solo Time Trial; hazardsOn: toggle campus delivery bots & shuttle bus!
@@ -67,6 +68,8 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
  const shortcuts=track.shortcuts||[]
  const hazards=createCampusHazards(p,c,hazardsOn)
  function delta(x){return wrap(x+L/2,L)-L/2}
+ const carW=k=>k.bullet>0?1.02:veh.halfW*(k.shrink>0?.62:1)
+ const carL=k=>k.bullet>0?1.75:veh.halfL*(k.shrink>0?.62:1)
  const grid=timeTrial?[who]:[who,...[0,1,2,3,4,5].filter(id=>id!==who)]
  for(let i=0;i<grid.length;i++){
   let id=grid[i],n=timeTrial?0:[4,2,0,1,3,5][i],model=vehicle(p,id,!i,mode)
@@ -77,9 +80,9 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    id,i,n,model,busShell,
    s:timeTrial?-5:-6-Math.floor(n/2)*5,
    d:timeTrial?0:(n%2?2:-2),
-   psi:0,
+   psi:0,visPsi:0,visSlip:0,
    v:0,lateral:0,turn:0,
-   boost:0,drift:0,driftDir:0,driftTier:0,hopCool:0,wasSpace:false,
+   boost:0,drift:0,driftDir:0,driftTier:0,driftHop:0,lastSteer:0,lastSteerT:0,hopCool:0,wasSpace:false,
    spin:0,jump:0,shield:0,item:0,rolling:0,nextItem:0,inv:0,draft:0,busDraft:0,bump:0,bumpSlow:0,
    shrink:0,bullet:0,shortcutCool:0,
    energy:35,ult:0,ultBeat:0,laughShake:0,ignoreBumps:false,
@@ -260,7 +263,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
 
   for(let k of cars){
    let {i,s,d,v}=k,bot=i>0,turn=0
-   for(let a of ['jump','boost','spin','inv','shield','bump','bumpSlow','laughShake','hopCool','shrink','bullet','shortcutCool'])k[a]=max(0,k[a]-dt)
+   for(let a of ['jump','boost','spin','inv','shield','bump','bumpSlow','laughShake','hopCool','shrink','bullet','shortcutCool','driftHop'])k[a]=max(0,k[a]-dt)
    // Item Roulette countdown!
    if(k.rolling>0){
     k.rolling=max(0,k.rolling-dt)
@@ -270,13 +273,15 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
      if(!bot){notify('获得 '+items[k.item]);sound('item')}
     }
    }
-   // Check whether car is inside a Grass Boost-Cut shortcut bay!
+   // Check whether car is inside a Grass Boost-Cut shortcut bay (using vehicle-true half-width!)
+   const hw=carW(k),hl=carL(k)
+   const wallLim=W+.46-hw
    const sMod=wrap(s,L)
    const grassSc=shortcuts.find(sc=>sc.type==='grass'&&sMod>=sc.s0&&sMod<=sc.s1)
-   const minD=grassSc&&grassSc.side<0?-(W+grassSc.extra-.4):-(W-.42)
-   const maxD=grassSc&&grassSc.side>0?(W+grassSc.extra-.4):(W-.42)
+   const minD=grassSc&&grassSc.side<0?-(W+grassSc.extra+.48-hw):-wallLim
+   const maxD=grassSc&&grassSc.side>0?(W+grassSc.extra+.48-hw):wallLim
    const inGrassCut=!!grassSc&&(grassSc.side<0?d<-(W-.55):d>(W-.55))
-   const off=abs(d)>W-.75
+   const off=abs(d)+hw>W+.13
    const [topSpeed,slide,handling]=driverMeta[k.id].stats
    k.ignoreBumps=(mode===2||k.bullet>0)
 
@@ -353,10 +358,10 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     let apexTarget=clamp(-next*115,-W*.62,W*.62)+sin(k.i*2.6+s*.015)*(W*.18)
     let pad=track.pads.find(a=>delta(a.s-s)>0&&delta(a.s-s)<40)
     if(pad&&i%2===1)apexTarget=pad.off
-    for(let q of cars)if(q!==k&&q.s>s&&q.s-s<7&&abs(q.d-d)<1.8)apexTarget=d+(d<q.d?-2.2:2.2)
+    for(let q of cars)if(q!==k&&q.s>s&&q.s-s<7&&abs(q.d-d)<veh.halfW*2+.2)apexTarget=d+(d<q.d?-2.0:2.0)
     for(const hz of hazards.list){
      const ds=delta(hz.s-s)
-     if(ds>0&&ds<22&&abs(hz.d-d)<hz.halfW+1.4)apexTarget=hz.d>0?-2.5:2.5
+     if(ds>0&&ds<22&&abs(hz.d-d)<hz.halfW+veh.halfW+.55)apexTarget=hz.d>0?-2.5:2.5
     }
     const dErr=clamp(apexTarget,-W+1.1,W-1.1)-d
     const targetPsi=clamp(dErr*.12,-.55,.55)
@@ -366,19 +371,25 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(k.energy>=100&&(k.ultDelay-=dt)<0){useUlt(k);k.ultDelay=3.5+Math.random()*3}
    }else{
     // === TRUE MANUAL COMPETITIVE STEERING (ZERO AUTO-TURNING ON RAILS!) ===
-    // 1. Campus Bike EXCLUSIVE Gimmick: tap Space on straight / low steer -> Bunny Hop over speed bumps & traps!
-    if(mode===1&&spaceJustPressed&&!steer&&!k.jump&&k.hopCool<=0&&v>7){
+    if(steer){k.lastSteer=steer;k.lastSteerT=.18}
+    else k.lastSteerT=max(0,k.lastSteerT-dt)
+
+    // 1. Campus Bike EXCLUSIVE Gimmick: tap Space on straight / no steer -> Bunny Hop over speed bumps & traps!
+    if(mode===1&&spaceJustPressed&&!steer&&k.lastSteerT<=0&&!k.driftDir&&!k.jump&&k.hopCool<=0&&v>7){
      k.jump=.56;k.hopCool=2.0;boost(k,.38);notify('单车兔跳越障！');sound('bell')
     }
-    // 2. Drift State Machine (requires Space + steering direction at speed!)
-    const canDrift=spaceNow&&v>9&&!k.spin&&!k.jump
+    // 2. Smooth Arcade Drift State Machine (forgiving entry, counter-steer widening, crisp 3-tier Mini-Turbo!)
+    const canDrift=spaceNow&&v>6.2&&!k.spin&&!k.jump
     if(canDrift){
-     if(!k.driftDir&&steer)k.driftDir=steer
+     if(!k.driftDir){
+      const dir=steer||(k.lastSteerT>0?k.lastSteer:(abs(curve)>.012?(curve>0?1:-1):0))
+      if(dir){k.driftDir=dir;k.driftHop=.14;sound('bump')}
+     }
     }else if(k.driftDir){
      // Release drift -> trigger 3-tier Mini-Turbo (Blue -> Orange -> Purple)!
-     if(k.drift>=.55){
-      const tier=k.drift>2.05?3:k.drift>1.30?2:1
-      const baseDur=[0,.78,1.38,2.05][tier]*veh.driftBoost
+     if(k.drift>=DRIFT_TIERS[0]){
+      const tier=k.drift>DRIFT_TIERS[2]?3:k.drift>DRIFT_TIERS[1]?2:1
+      const baseDur=[0,.82,1.42,2.10][tier]*veh.driftBoost
       boost(k,baseDur)
       charge(k,[0,12,22,34][tier])
       stats.driftBoosts++
@@ -393,19 +404,21 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     k.psi-=roadCurvEffect
 
     // 4. Player Active Steering Torque!
-    const speedFactor=clamp(v/9,0,1)
+    const speedFactor=clamp(v/7.5,0,1)
     let yawRate=0
     if(k.driftDir){
-     // Committed power-slide: base drift rotation in driftDir + player widens/tightens line with A/D!
-     const mod=steer===k.driftDir?1.45:steer===-k.driftDir?0.35:0.95
-     yawRate=k.driftDir*veh.turnRate*handling*1.12*mod
-     // Charge drift turbo faster when carving deeper inside the turn!
+     // Arcade power-slide: inward steer carves tight apex, neutral tracks standard curve, counter-steer genuinely widens line!
+     const baseDriftRate=mix(veh.turnRate,1.75,.5)*handling
+     const mod=steer===k.driftDir?1.02:steer===-k.driftDir?-.45:.42
+     yawRate=k.driftDir*baseDriftRate*mod
+     // Charge drift turbo smoothly (deep inside fastest, neutral & counter-steer still build charge!)
      const drvMult=(k.id===4?(k.ult>0?2.1:1.25):1)*veh.driftCharge
-     k.drift=min(2.5,k.drift+dt*drvMult*(steer===k.driftDir?1.42:.88))
-     const newTier=k.drift>2.05?3:k.drift>1.30?2:k.drift>=.55?1:0
+     const steerCharge=steer===k.driftDir?1.45:steer===-k.driftDir?.82:1.08
+     k.drift=min(2.2,k.drift+dt*drvMult*steerCharge)
+     const newTier=k.drift>DRIFT_TIERS[2]?3:k.drift>DRIFT_TIERS[1]?2:k.drift>=DRIFT_TIERS[0]?1:0
      if(newTier>k.driftTier){k.driftTier=newTier;sound('drift'+newTier)}
      charge(k,dt*15)
-     turn=k.driftDir*.75+steer*.35
+     turn=k.driftDir*.72+steer*.38
     }else{
      // Pure manual grip steering (bike turns sharpest, kart rewards drifting on tight 90° bends!)
      yawRate=steer*veh.turnRate*handling*(mode===1?1.08:1.0)
@@ -415,8 +428,15 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(!k.jump&&!k.ignoreBumps)yawRate+=k.road.steer*(mode===1?3.8:2.4)
 
     k.psi+=yawRate*speedFactor*dt
-    // Subtle physical self-aligning tire caster ONLY when already moving near straight (never enough to turn corners for you!)
-    k.psi=clamp(k.psi,-1.18,1.18)
+    if(k.driftDir){
+     // Keep drift velocity heading inside controllable 25 deg arcade envelope (while visual tail-slip still looks dramatic!)
+     if(k.psi*k.driftDir>.44)k.psi=k.driftDir*.44
+     else if(k.psi*k.driftDir<-.24)k.psi=-k.driftDir*.24
+    }else if(!steer&&abs(curve)<.008&&abs(k.psi)<.14){
+     // Subtle straight-line caster centering ONLY on straightaways (never turns corners for you!)
+     k.psi=mix(k.psi,0,min(1,dt*1.6))
+    }
+    k.psi=clamp(k.psi,-.88,.88)
     // Gentle Doubao P-smooth anti-spin damping while her ult is active
     if(k.id===2&&k.ult>0)k.psi=mix(k.psi,0,min(1,dt*2.4))
 
@@ -436,7 +456,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    k.turn=mix(k.turn,turn,min(1,dt*10))
 
    // Apply velocity components along & across track from TRUE heading angle k.psi!
-   const driftSlide=(!bot&&k.driftDir&&k.bullet<=0)?(-k.driftDir*v*(mode===1?.03:.11)):0
+   const driftSlide=(!bot&&k.driftDir&&k.bullet<=0)?(-k.driftDir*v*(mode===1?.015:.045)*min(1,k.drift*2.5)):0
    const vxAcross=v*sin(k.psi)+driftSlide
    const vsAlong=v*max(.28,cos(k.psi))
    k.lateral=mix(k.lateral,vxAcross,min(1,dt*12))
@@ -447,17 +467,27 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(!bot&&!k.shortcutCool){k.shortcutCool=3.0;charge(k,16);notify('🌿 '+grassSc.name+' 切弯成功！');sound('shortcut')}
    }
 
-   // Real competitive wall collision penalty (respecting open Grass Boost-Cut shortcut bays!)
+   // Smooth Wall-Slide Collision (aligns chassis parallel to barrier instead of reverse-snapping into ping-pong!)
    if(k.d<minD||k.d>maxD){
     const wallSign=k.d>maxD?1:-1
+    const impactAngle=max(0,wallSign*k.psi)
     k.d=wallSign>0?maxD-.02:minD+.02
-    k.psi=wallSign>0?min(k.psi,-.12):max(k.psi,.12)
-    k.drift=0;k.driftDir=0;k.driftTier=0
+    if(wallSign*k.psi>0){
+     k.psi=wallSign>0?min(k.psi,.26):max(k.psi,-.26)
+     k.psi=mix(k.psi,0,min(1,dt*14))
+    }
+    k.lateral*=max(0,1-dt*16)
+    if(impactAngle>=.32){k.drift=0;k.driftDir=0;k.driftTier=0}
+    else if(k.driftDir)k.drift=max(0,k.drift-dt*1.2)
     if(!k.bump&&k.bullet<=0){
      k.wallHits++
-     const keep=(k.id===3&&k.ult>0)?1:(k.id===5&&k.ult>0)?.96:(k.id===3)?min(.85,veh.wallRecover+.24):veh.wallRecover
+     const sev=clamp((impactAngle-.06)/.38,0,1)
+     const baseKeep=(k.id===3&&k.ult>0)?1:(k.id===5&&k.ult>0)?.96:(k.id===3)?min(.90,veh.wallRecover+.24):veh.wallRecover
+     const keep=mix(min(.94,baseKeep+.28),baseKeep,sev)
      k.v*=keep;k.bump=.42
-     if(!bot&&keep<.95){sound('hit');if(keep<.65)notify('撞墙减速！记得提前打方向/漂移')}
+     if(!bot&&keep<.92){sound('hit');if(sev>.35&&keep<.78)notify('撞墙减速！提前入漂过弯更顺')}
+    }else if(k.bullet<=0&&wallSign*k.psi>.03){
+     k.v=max(0,k.v-dt*4.5)
     }
    }
 
@@ -509,10 +539,11 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     }
    }
 
-   // Living Campus Hazard Collisions & Counterplay (Delivery Bots + BUPT Shuttle Bus)!
+   // Living Campus Hazard Collisions & Counterplay (matched to vehicle-true halfW/halfL!)
+   const hzPadW=hw*.88,hzPadL=hl*.88
    for(const hz of hazards.list){
     const ds=abs(delta(hz.s-k.s)),dd=abs(hz.d-k.d)
-    if(ds<hz.halfL+1.1&&dd<hz.halfW+.75){
+    if(ds<hz.halfL+hzPadL&&dd<hz.halfW+hzPadW){
      if(k.jump>0&&hz.kind==='bot'){
       if(!bot&&!hz.hitCool){hz.hitCool=1.2;charge(k,10);notify('🐇 飞跃快递无人车！')}
       continue
@@ -523,11 +554,11 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
        hz.spin=.75;hz.d=clamp(hz.d+(hz.d>=k.d?2.4:-2.4),-W+.9,W-.9)
        if(!bot&&!hz.hitCool){hz.hitCool=1.0;notify('💥 撞飞校园快递无人车！');sound('boost')}
       }else{
-       const dir=k.d>=hz.d?1:-1;k.d=clamp(hz.d+dir*(hz.halfW+1.0),-W+.5,W-.5)
+       const dir=k.d>=hz.d?1:-1;k.d=clamp(hz.d+dir*(hz.halfW+hzPadW+.18),-wallLim,wallLim)
       }
      }else if(!k.bump){
       const dir=k.d>=hz.d?1:-1
-      k.d=clamp(hz.d+dir*(hz.halfW+.95),-W+.5,W-.5)
+      k.d=clamp(hz.d+dir*(hz.halfW+hzPadW+.16),-wallLim,wallLim)
       k.bump=.55
       if(hz.kind==='bot')hit(k,'撞上校园快递无人车！可兔跳或大招化解！')
       else{k.v*=.52;if(!bot){notify('🚌 撞上北邮校车！跟车尾可蹭巨型尾流！');sound('hit')}}
@@ -536,7 +567,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    }
 
    // Traps (Ginkgo leaves, Meituan PinHaoFan bento, or Niulai's low-poly square "半导体" stone!)
-   for(let a of traps)if(a.life>0&&abs(delta(a.s-k.s))<1.33&&abs(k.d-a.d)<1.35&&!k.jump){
+   for(let a of traps)if(a.life>0&&abs(delta(a.s-k.s))<.45+hl*.74&&abs(k.d-a.d)<.46+hw&&!k.jump){
     const msg=a.kind==='rock'?'踩到牛来的绊倒体（半导体）石头！':a.kind==='bento'?'偷吃美团袋鼠的拼好饭！吃撑打滑了！':'踩到银杏大滑坡！'
     hit(k,msg);a.life=0
    }
@@ -598,7 +629,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   for(let arr of [traps,shots])for(let j=arr.length-1;j>=0;j--)if(arr[j].life<=0)p.remove(arr.splice(j,1)[0].q)
   for(let j=drones.length-1;j>=0;j--)if(drones[j].life<=0)p.remove(drones.splice(j,1)[0].dr.q)
 
-  for(let k of cars)for(let q of cars)if(k.i<q.i&&abs(delta(k.s-q.s))<2.05&&abs(k.d-q.d)<1.75&&!k.jump&&!q.jump){
+  for(let k of cars)for(let q of cars)if(k.i<q.i&&abs(delta(k.s-q.s))<(carL(k)+carL(q))*.88&&abs(k.d-q.d)<(carW(k)+carW(q))&&!k.jump&&!q.jump){
    let dir=k.d>q.d?1:-1
    const kHeavy=k.bullet>0||(k.id===3&&k.ult>0)||(k.id===5&&k.ult>0)
    const qHeavy=q.bullet>0||(q.id===3&&q.ult>0)||(q.id===5&&q.ult>0)
@@ -625,11 +656,13 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    let model=k.model,v=at(k.s,k.d),road=k.road
    model.root.visible=!k.i||abs(delta(k.s-me.s))<175
    if(!model.root.visible)continue
-   let air=k.jump?sin(k.jump/(k.jump>.6?.84:.56)*PI)*(k.jump>.6?1.75:1.15):0
+   let air=k.jump?sin(k.jump/(k.jump>.6?.84:.56)*PI)*(k.jump>.6?1.75:1.15):(k.driftHop?sin(k.driftHop/.14*PI)*.24:0)
    model.root.position.set(v.x,v.y+.022+road.height,v.z)
-   // Visual yaw matches TRUE manual heading k.psi + extra drift slip angle!
-   const driftSlip=k.driftDir?(-k.driftDir*.26):0
-   model.root.rotation.y=v.angle-k.psi+driftSlip-tau*k.spin/.66+(k.laughShake>0?sin(t*36)*.14:0)
+   // Smoothly interpolate visual yaw & progressive drift tail-slip so wall contacts and drift entry/exit never snap!
+   k.visPsi=mix(k.visPsi,k.psi,min(1,dt*18))
+   const targetSlip=k.driftDir?(-k.driftDir*(.22+min(.10,k.drift*.06))):0
+   k.visSlip=mix(k.visSlip,targetSlip,min(1,dt*11))
+   model.root.rotation.y=v.angle-k.visPsi+k.visSlip-tau*k.spin/.66+(k.laughShake>0?sin(t*36)*.14:0)
    // Pass safe clone lateral clearance into model animate so Nailong clones never clip into walls!
    model.animate(t+k.i,k.turn,!!k.boost||k.bullet>0,k.shield,air,ended||k.ult>0?1:0,0,k.s,road,k.ult,W-abs(k.d))
    // Mario Kart Lightning shrink scale (0.58x mini-kart!) & Bullet Bill glowing bus shell!

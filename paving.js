@@ -5,14 +5,20 @@ import {T,mesh,wrap,clamp,mix,sin,cos,abs,PI} from './engine'
 // 2. Red/gray patterned plaza brick sections (Main Bldg Ginkgo Ave & Shahe Library/Lakes)
 // 3. Physical yellow-black rubber speed bumps & circular cast-iron manhole covers
 function markings(stone,c,pads){
+ const shd=c.shade||null
+ const shdTint=shd?(shd.night?'vec3(0.70,0.76,0.88)':shd.sunset?'vec3(0.60,0.52,0.66)':'vec3(0.49,0.56,0.70)'):'vec3(1.0)'
  stone.vertexColors=true
- stone.customProgramCacheKey=()=>'bupt_paving_'+c.index
+ stone.customProgramCacheKey=()=>'bupt_paving_'+c.index+(shd?'_ao':'')
  const brickChecks=c.brickZones.map(([a,b])=>`(s>=${a.toFixed(2)}&&s<=${b.toFixed(2)})`).join('||')||'false'
  const bumpChecks=c.speedBumps.map(bs=>`{float db=abs(s-${bs.toFixed(2)});if(db<0.44&&abs(d)<W-0.25){float stripe=step(0.5,fract((d*1.35+s*0.9)));paint=mix(vec3(0.08,0.09,0.11),vec3(1.0,0.82,0.08),stripe);mixAmt=0.96;}}`).join('\n')
  const holeChecks=c.manholes.map(({s:ms,d:md})=>`{float r=length(vec2(d-(${md.toFixed(2)}),s-${ms.toFixed(2)}));if(r<0.52){float ring=smoothstep(0.42,0.50,r);float grid=step(0.82,fract(d*8.0))+step(0.82,fract(s*8.0));paint=mix(vec3(0.24,0.27,0.31),vec3(0.14,0.16,0.19),min(1.0,ring+grid*0.35));mixAmt=0.92;}}`).join('\n')
  stone.onBeforeCompile=shader=>{
-  shader.vertexShader='attribute vec2 road; varying vec2 vRoad;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vRoad=road;')
-  shader.fragmentShader='varying vec2 vRoad;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  if(shd){
+   shader.uniforms.uShade={value:shd.map}
+   shader.uniforms.uShadeBox={value:new T.Vector3(shd.cx,shd.cz,shd.span)}
+  }
+  shader.vertexShader='attribute vec2 road; varying vec2 vRoad; varying vec2 vShadeXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vRoad=road; vShadeXZ=(modelMatrix*vec4(transformed,1.0)).xz;')
+  shader.fragmentShader=(shd?'uniform sampler2D uShade; uniform vec3 uShadeBox;\n':'')+'varying vec2 vRoad; varying vec2 vShadeXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
    #include <map_fragment>
    float d=vRoad.x, s=vRoad.y, W=${c.width.toFixed(2)}, L=${c.length.toFixed(4)};
    float fromStart=s>L*.5?s-L:s;
@@ -36,10 +42,11 @@ function markings(stone,c,pads){
    }
    vec3 paint=baseCol;
    float mixAmt=1.0;
+   float emissiveMark=0.0;
    // Crisp white road edges (glowing neon cyan strips on night tracks!)
-   if(abs(d)>W-.18&&abs(d)<W+.05){paint=isNight?vec3(0.16,0.95,1.0):vec3(0.96,0.97,0.99);mixAmt=0.95;}
+   if(abs(d)>W-.18&&abs(d)<W+.05){paint=isNight?vec3(0.16,0.95,1.0):vec3(0.96,0.97,0.99);mixAmt=0.95;if(isNight)emissiveMark=1.0;}
    // Center dashed lane divider on asphalt
-   if(!isBrick&&abs(d)<0.10&&mod(s,8.0)<4.2){paint=isNight?vec3(1.0,0.36,0.82):vec3(0.98,0.88,0.32);mixAmt=0.86;}
+   if(!isBrick&&abs(d)<0.10&&mod(s,8.0)<4.2){paint=isNight?vec3(1.0,0.36,0.82):vec3(0.98,0.88,0.32);mixAmt=0.86;if(isNight)emissiveMark=0.85;}
    // Start/Finish checkered line
    if(abs(fromStart)<1.22){
     float tile=mod(floor(d/.64)+floor(fromStart/.61),2.);
@@ -58,10 +65,15 @@ function markings(stone,c,pads){
     if(abs(local.x)<1.7&&abs(local.y)<2.5){
      float chevron=step(.55,fract((local.y+.49*abs(local.x)+.5)*.64));
      paint=mix(vec3(${jump?'0.98,0.16,0.48':(c.night?'0.06,0.85,1.0':'0.06,0.52,0.98')}),vec3(1.,.94,.36),chevron);
-     mixAmt=0.96;
+     mixAmt=0.96;emissiveMark=0.8;
     }
    }`).join('\n')}
-   diffuseColor.rgb=mix(baseCol,paint,mixAmt);
+   vec3 colOut=mix(baseCol,paint,mixAmt);
+   ${shd?`vec2 _suv=(vShadeXZ-uShadeBox.xy)/uShadeBox.z+0.5;
+   float _inBox=step(0.002,_suv.x)*step(_suv.x,0.998)*step(0.002,_suv.y)*step(_suv.y,0.998);
+   float _ao=mix(1.0,texture2D(uShade,clamp(_suv,0.0,1.0)).r,_inBox);
+   colOut*=mix(${shdTint},vec3(1.0),mix(_ao,1.0,emissiveMark));`:''}
+   diffuseColor.rgb=colOut;
   `)
  }
 }
