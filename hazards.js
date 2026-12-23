@@ -87,13 +87,13 @@ export function buildShortcutVisuals(parent,course,shortcuts){
    // Striped glowing emerald/neon shortcut apron extending inside the open corner!
    for(let s=sc.s0+2;s<=sc.s1-2;s+=3.6){
     const v=at(s,sc.side*(W+sc.extra*.48))
-    const p=box(parent,mat(nt?(Math.floor(s)%2?0x18e0ff:0xff3cb4):(Math.floor(s)%2?0x26b874:0x4ce088),nt),v.x,.045,v.z,sc.extra+.6,.06,3.8,0)
+    const p=box(parent,mat(nt?(Math.floor(s)%2?0x18e0ff:0xff3cb4):(Math.floor(s)%2?0x26b874:0x4ce088),nt),v.x,v.y+.045,v.z,sc.extra+.6,.06,3.8,0)
     p.rotation.y=v.angle
    }
    // Entry & exit glowing chevron gate markers on the open inner side
    for(const sPos of [sc.s0+2,sc.s1-2]){
     const v=at(sPos,sc.side*(W+sc.extra+.2))
-    const post=group(parent,v.x,0,v.z,v.angle+PI)
+    const post=group(parent,v.x,v.y,v.z,v.angle+PI)
     cyl(post,0x0d3a84,0,1.44,0,.10,2.88)
     box(post,0xffdf28,0,3.25,0,2.55,.74,.14,.04)
     face(post,tagMat,0,3.25,.08,2.40,.62)
@@ -101,13 +101,13 @@ export function buildShortcutVisuals(parent,course,shortcuts){
    }
   }else if(sc.type==='ramp'){
    // Precision Narrow Apex 3D Glowing Jump Ramp hugging the inner apex!
-   const v=at(sc.s,sc.d),q=group(parent,v.x,.04,v.z,v.angle)
+   const v=at(sc.s,sc.d),q=group(parent,v.x,v.y+.04,v.z,v.angle)
    // Wedge ramp sloping upward cleanly along +Z (travel direction)
    const rampBody=box(q,mat(rampTex,true),0,.42,0,2.25,.18,4.6,.04)
    rampBody.rotation.x=-.19
    for(const e of [-1,1])box(q,mat(0x42f5ff,true),e*1.12,.48,0,.10,.26,4.6,.03).rotation.x=-.19
    // Side mini marker flag right on inner barrier so player spots the narrow jump ramp early!
-   const fv=at(sc.s-4,sc.side*(W+.85)),fq=group(parent,fv.x,0,fv.z,fv.angle+PI)
+   const fv=at(sc.s-4,sc.side*(W+.85)),fq=group(parent,fv.x,fv.y,fv.z,fv.angle+PI)
    cyl(fq,0x1450b8,0,1.50,0,.09,3.0)
    box(fq,0x0d4ec2,0,3.35,0,2.4,.68,.12,.04)
    face(fq,rampTagMat,0,3.35,.07,2.28,.56)
@@ -199,13 +199,52 @@ function buildShuttleBus(parent){
  return {root,body,wheels}
 }
 
+// === 3D Wholesome BUPT Campus Cat ("北邮大橘邮猫") — kept separate from hazards.list! ===
+function buildCampusCat(parent){
+ const root=group(parent),body=group(root)
+ const orange=new T.MeshPhongMaterial({color:0xf49b38,specular:0x442208,shininess:22})
+ const cream=new T.MeshPhongMaterial({color:0xfff3de,specular:0x443322,shininess:18})
+ const dark=new T.MeshPhongMaterial({color:0x241c18,shininess:30})
+ // Plump sitting/walking ginger tabby body, white belly, head, pointed ears & expressive curled tail!
+ orb(body,orange,0,.44,0,.42,.36,.68)
+ orb(body,cream,0,.36,.16,.30,.24,.44)
+ orb(body,orange,0,.64,.56,.34,.31,.33)
+ orb(body,cream,0,.58,.78,.17,.13,.14)
+ orb(body,0xff8e9e,0,.61,.90,.05)
+ for(const e of [-1,1]){
+  const ear=mesh(body,new T.ConeGeometry(.11,.22,4),orange,e*.19,.92,.54)
+  ear.rotation.z=-e*.22
+  orb(body,dark,e*.12,.68,.84,.045)
+  orb(body,0xffffff,e*.11,.70,.87,.018)
+ }
+ // Raised fluffy tail waving cheerfully
+ const tail=cyl(body,orange,0,.68,-.66,.075,.58)
+ tail.rotation.x=-.42
+ // Little collar with golden BUPT bell tag!
+ const collar=mesh(body,new T.TorusGeometry(.24,.045,6,14),mat(0x0f4be6,true),0,.54,.36)
+ collar.rotation.x=PI/2
+ orb(body,mat(0xffdf28,true),0,.40,.54,.07)
+ // 4 tiny white paws
+ const paws=[]
+ for(const sx of [-1,1])for(const sz of [-1,1]){
+  paws.push(orb(body,cream,sx*.22,.16,sz*.34,.11,.14,.14))
+ }
+ return {root,body,tail,paws}
+}
+
 // === Living Campus Traffic Manager (Toggleable before race!) ===
 export function createCampusHazards(parent,course,enabled){
  const list=[]
- if(!enabled)return {list,update(){}}
+ if(!enabled)return {list,cat:null,update(){}}
  const {at,length:L,width:W}=course
- // 2 Autonomous Delivery Bots roaming outer lanes + 1 BUPT Shuttle Bus cruising straightaway lane!
- const specs=[
+ // Xitucheng (1.42km): 2 Delivery Bots + 1 Shuttle Bus; Shahe (1.91km): 3 Delivery Bots + 2 Shuttle Buses for rich slipstream encounters!
+ const specs=course.campus===1?[
+  {kind:'bot',s:L*.15,d:2.7,targetD:2.7,v:8.6,laneTimer:3.2,spin:0,halfW:.78,halfL:1.15},
+  {kind:'bot',s:L*.52,d:-2.7,targetD:-2.7,v:9.0,laneTimer:4.8,spin:0,halfW:.78,halfL:1.15},
+  {kind:'bot',s:L*.82,d:2.6,targetD:2.6,v:8.4,laneTimer:5.6,spin:0,halfW:.78,halfL:1.15},
+  {kind:'bus',s:L*.33,d:2.3,targetD:2.3,v:12.6,laneTimer:99,spin:0,halfW:1.26,halfL:3.25},
+  {kind:'bus',s:L*.74,d:2.3,targetD:2.3,v:12.2,laneTimer:99,spin:0,halfW:1.26,halfL:3.25}
+ ]:[
   {kind:'bot',s:L*.19,d:2.6,targetD:2.6,v:8.4,laneTimer:3.5,spin:0,halfW:.78,halfL:1.15},
   {kind:'bot',s:L*.64,d:-2.6,targetD:-2.6,v:8.8,laneTimer:5.2,spin:0,halfW:.78,halfL:1.15},
   {kind:'bus',s:L*.43,d:2.25,targetD:2.25,v:12.4,laneTimer:99,spin:0,halfW:1.26,halfL:3.25}
@@ -221,6 +260,13 @@ export function createCampusHazards(parent,course,enabled){
    }
   }
   list.push({...sp,m,hitCool:0})
+ }
+
+ // Wholesome BUPT Campus Cat strolls gently across a wide straightaway (separate from hazards.list!)
+ const catModel=buildCampusCat(parent)
+ const cat={
+  s:course.campus===1?L*.58:L*.27,
+  d:-(W-.8),dir:1,speed:1.75,hop:0,rewardCool:0,warnCool:0,m:catModel
  }
 
  function update(t,dt){
@@ -249,8 +295,20 @@ export function createCampusHazards(parent,course,enabled){
    h.m.root.rotation.y=v.angle+(h.spin?tau*h.spin/.75:0)
    for(const w of h.m.wheels)w.rotation.x=wrap(h.s/(h.kind==='bus'?.42:.22),tau)
   }
+  // Update BUPT Campus Cat stroll & agile safety hop!
+  cat.rewardCool=max(0,cat.rewardCool-dt)
+  cat.warnCool=max(0,cat.warnCool-dt)
+  cat.hop=max(0,cat.hop-dt)
+  cat.d+=cat.dir*cat.speed*dt*(cat.hop>0?2.6:1)
+  if(cat.d>W-0.75){cat.d=W-0.75;cat.dir=-1}
+  else if(cat.d<-(W-0.75)){cat.d=-(W-0.75);cat.dir=1}
+  const cv=at(cat.s,cat.d)
+  const hopY=cat.hop>0?sin(cat.hop/.65*PI)*1.35:abs(sin(t*7))*.06
+  cat.m.root.position.set(cv.x,cv.y+.02+hopY,cv.z)
+  cat.m.root.rotation.y=cv.angle+(cat.dir>0?-PI/2:PI/2)
+  cat.m.tail.rotation.z=sin(t*6)*.35
  }
- return {list,update}
+ return {list,cat,update}
 }
 
 // === 3D Bullet-Bill Glowing Mini BUPT Shuttle Bus Shell (wraps player during Item #6 北邮校车护航!) ===

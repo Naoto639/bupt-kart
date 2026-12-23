@@ -36,45 +36,54 @@ export function racetrack(scene,course){
   for(let i=0;i<n;i++){
    let s=(i+.5)*L/n,b=bend(s),v=at(s,e*(W+.37)),r=at(s,e*(W+.92)),len=L/n*(1-b*e*(W+.4))
    const openCut=inGrassCut(s,e)
-   if(!openCut)add('box',nt?(abs(b)>.008?(i%2?0x28f0ff:0xff3cb4):(i%2?0x2e3b5c:0x222c46)):(abs(b)>.008?(i%2?0xfffaf2:0x0f56b8):(i%2?0xa4a9b2:0x9398a1)),v.x,.072,v.z,.74,.10,max(.35,len+.06),v.angle,0,0,!(nt&&abs(b)>.008))
+   if(!openCut)add('box',nt?(abs(b)>.008?(i%2?0x28f0ff:0xff3cb4):(i%2?0x2e3b5c:0x222c46)):(abs(b)>.008?(i%2?0xfffaf2:0x0f56b8):(i%2?0xa4a9b2:0x9398a1)),v.x,v.y+.072,v.z,.74,.10,max(.35,len+.06),v.angle,0,0,!(nt&&abs(b)>.008))
    if(!openCut&&abs(b)>.011){
-    add('box',nt?(i%4<2?0x38f2ff:(sh?0xff54c8:0xffd838)):(i%4<2?0xfaf7eb:(sh?0xef6c2f:0x1359b8)),r.x,.32,r.z,.45,.66,max(.37,len+.12),r.angle,0,0,!nt)
-    add('box',buptBlue,r.x,.10,r.z,.47,.21,max(.37,len+.13),r.angle)
+    add('box',nt?(i%4<2?0x38f2ff:(sh?0xff54c8:0xffd838)):(i%4<2?0xfaf7eb:(sh?0xef6c2f:0x1359b8)),r.x,r.y+.32,r.z,.45,.66,max(.37,len+.12),r.angle,0,0,!nt)
+    add('box',buptBlue,r.x,r.y+.10,r.z,.47,.21,max(.37,len+.13),r.angle)
    }
    if(!openCut&&b*e<-.012&&i%3===0){
-    let q=group(p,r.x,1.55,r.z,r.angle+PI-e*.57)
+    let q=group(p,r.x,r.y+1.55,r.z,r.angle+PI-e*.57)
     box(q,buptBlue,0,-.51,-.09,.10,1.62,.11)
     face(q,arrow,0,0,0,1.46,1.44).scale.x=-e
    }
    if(i%19===0){
     let l=at(s,e*(W+1.65))
-    add('pole',0x203b66,l.x,3.05,l.z,.085,6.1,.085)
-    add('box',nt?0xfff0a0:0xfff6d4,l.x,6.0,l.z,nt?.55:.29,nt?.34:.2,nt?.95:.75,l.angle,0,0,!nt)
+    add('pole',0x203b66,l.x,l.y+3.05,l.z,.085,6.1,.085)
+    add('box',nt?0xfff0a0:0xfff6d4,l.x,l.y+6.0,l.z,nt?.55:.29,nt?.34:.2,nt?.95:.75,l.angle,0,0,!nt)
     if(i%38===0){
      let flag=at(s,e*(W+1.06))
-     add('box',nt?(i%76?0x18e0ff:0xff44c0):(i%76?buptBlue:buptGold),flag.x,4.5,flag.z,1.04,2.42,.06,flag.angle,0,0,!nt)
-     for(let j=0;j<3;j++)add('box',0xffffff,flag.x,4.82-.41*j,flag.z,1.05,.17,.072,flag.angle,0,.22,!nt)
+     add('box',nt?(i%76?0x18e0ff:0xff44c0):(i%76?buptBlue:buptGold),flag.x,flag.y+4.5,flag.z,1.04,2.42,.06,flag.angle,0,0,!nt)
+     for(let j=0;j<3;j++)add('box',0xffffff,flag.x,flag.y+4.82-.41*j,flag.z,1.05,.17,.072,flag.angle,0,.22,!nt)
     }
    }
   }
  }
 
- // White stone balustrades on BOTH sides of Shahe Twin Lakes causeway bridge (mapped for forward OR reverse!)
+ // White stone balustrades + arched under-deck masonry piers & night light ribbons on Shahe Twin Lakes Arch Bridge!
  if(sh){
-  const spans=rev?[[L-1395,L-1295,1],[L-1395,L-1295,-1],[L-1475,L-1395,1]]:[[1295,1395,-1],[1295,1395,1],[1395,1475,-1]]
+  const spans=rev?[[L-1405,L-1285,1],[L-1405,L-1285,-1],[L-1475,L-1405,1]]:[[1285,1405,-1],[1285,1405,1],[1405,1475,-1]]
   for(const [a,b,e] of spans)for(let s=a;s<b;s+=3.2){
    let v=at(s,e*(W+1.16)),k=at(s+1.6,e*(W+1.16))
-   add('box',nt?0x48628a:0xe6e0d2,v.x,.53,v.z,.3,1.1,.3,v.angle)
-   add('box',nt?0x58f2ff:0xf7f2e2,v.x,1.12,v.z,.38,.12,.38,v.angle,0,0,!nt)
-   for(let h of [.32,.80])add('box',nt?0x3a5478:0xded9cb,k.x,h,k.z,.18,.14,3.4,k.angle)
+   add('box',nt?0x48628a:0xe6e0d2,v.x,v.y+.53,v.z,.3,1.1,.3,v.angle)
+   add('box',nt?0x58f2ff:0xf7f2e2,v.x,v.y+1.12,v.z,.38,.12,.38,v.angle,0,0,!nt)
+   for(let h of [.32,.80])add('box',nt?0x3a5478:0xded9cb,k.x,k.y+h,k.z,.18,.14,3.4,k.angle)
+   // Under-deck stone side apron & lake piers grounding the arched bridge cleanly into water!
+   if(v.y>.08){
+    const apronH=v.y+.55
+    add('box',nt?0x263858:0xcbc4b5,k.x,k.y*.5-.22,k.z,.62,apronH,3.35,k.angle)
+    if(nt)add('box',0x38f2ff,k.x,k.y-.04,k.z,.72,.10,3.35,k.angle,0,0,false)
+    if(Math.floor((s-a)/3.2)%5===0){
+     add('box',nt?0x324668:0xb8b0a0,v.x,v.y*.5-.25,v.z,1.15,apronH+.2,1.15,v.angle)
+    }
+   }
   }
  }
 
  for(const bs of course.speedBumps){
   for(let e of [-1,1]){
    let v=at(bs,e*(W+.82))
-   add('pole',0xffcf14,v.x,.55,v.z,.09,1.1,.09)
-   add('box',nt?0xff40b4:0x181c26,v.x,.75,v.z,.20,.16,.20,v.angle,0,0,!nt)
+   add('pole',0xffcf14,v.x,v.y+.55,v.z,.09,1.1,.09)
+   add('box',nt?0xff40b4:0x181c26,v.x,v.y+.75,v.z,.20,.16,.20,v.angle,0,0,!nt)
   }
  }
 
@@ -108,7 +117,7 @@ export function racetrack(scene,course){
  ]
  const signs=rev?baseSigns.map(([s,t,en])=>[(L-s+L)%L,t,en]):baseSigns
  for(let [s,title,en] of signs){
-  let v=at(s,W+2.35),q=group(p,v.x,0,v.z,v.angle+PI-.30)
+  let v=at(s,W+2.35),q=group(p,v.x,v.y,v.z,v.angle+PI-.30)
   cyl(q,0x556474,0,1.68,0,.07,3.36)
   box(q,nt?0x18e8ff:0xf7f5ef,0,3.18,0,3.85,1.42,.11)
   face(q,mat(sign(title,nt?'#52f5ff':'#ffffff',nt?'#081436':'#0b2d6b',512,120),true),0,3.42,.065,3.72,.84)
@@ -140,10 +149,10 @@ export function racetrack(scene,course){
  let glow=new T.MeshPhongMaterial({color:0x1cdfff,emissive:0x1166c8,shininess:56,transparent:true,opacity:.85})
  let icon=mat(sign('?','#ffef24','#0f3c96',128,128),true)
  for(let i=0;i<count;i++)for(let off of [-2.95,0,2.95]){
-  let s=58+i*L/count,u=at(s,off),q=group(p,u.x,1.22,u.z)
+  let s=58+i*L/count,u=at(s,off),q=group(p,u.x,u.y+1.22,u.z)
   box(q,glow,0,0,0,1.32,1.32,1.32,.18)
   for(let j=0;j<4;j++){let f=group(q,0,0,0,j*PI/2);face(f,icon,0,0,.666,.94,.94)}
-  drops.push({q,s,off,cool:0})
+  drops.push({q,s,off,baseY:u.y,cool:0})
  }
 
  bake()
@@ -153,7 +162,7 @@ export function racetrack(scene,course){
    for(let d of drops){
     d.q.visible=d.cool<=0
     d.q.rotation.set(.13,t*1.8+d.off,.12)
-    d.q.position.y=1.24+.16*sin(t*3+d.off)
+    d.q.position.y=d.baseY+1.24+.16*sin(t*3+d.off)
    }
   }
  }

@@ -18,13 +18,20 @@ const built=esbuild.buildSync({
   road.repave(123);assert.deepEqual(profile(),one)
   assert.ok(Math.abs(road.surface(0,d)-road.surface(road.length,d))<1e-7)
 
-  // Verify mesh vertex heights exactly match surface(s, d)
+  // Verify mesh vertex heights exactly match elevation(s) + surface(s, d)
   for(const m of root.children){
    const {road:coords,position}=m.geometry.attributes
    for(let i=17;i<position.count;i+=139){
     const s=coords.getY(i),x=coords.getX(i)
-    assert.ok(Math.abs(position.getY(i)-road.surface(s,x))<.0008,'Mesh/surface mismatch on course '+idx)
+    assert.ok(Math.abs(position.getY(i)-(road.elevation(s)+road.surface(s,x)))<.0008,'Mesh/surface mismatch on course '+idx)
    }
+  }
+  // Verify Shahe Twin Lakes Arch Bridge real elevation & smooth endpoints (v1.4)
+  if(road.campus===1){
+   const midS=road.reverse?(road.length-1345):1345
+   assert.ok(road.elevation(midS)>=1.8,'Shahe Twin Lakes Bridge must rise >= 1.8m, got '+road.elevation(midS))
+   assert.ok(Math.abs(road.elevation(0))<1e-6,'Start/Finish elevation must be 0')
+   assert.ok(Math.abs(road.grade(midS-25))>0.015,'Shahe Bridge ramp must have non-zero slope grade')
   }
 
   // Verify physical speed bumps exist in height field & surfaceType

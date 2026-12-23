@@ -548,4 +548,108 @@ export function buildJiaziBell(parent, heroBoxes, nt) {
     bellLight.position.set(0, 3.6, 3.2)
     g.add(bellLight)
   }
+  return { bellMesh, ram }
+}
+
+// Landmark 5: 毛主席像中心花园广场 (-107, 63) — West Gate central axis ceremonial landmark (v1.4)
+export function buildMaoPlaza(parent, heroBoxes, nt) {
+  const x = -107, z = 63
+  const stone = nt ? 0x3b4866 : 0xe9e3d6
+  const cream = nt ? 0x4b5878 : 0xf6f2e8
+  const plinth = nt ? 0x263148 : 0xc5bfb2
+  const crimson = nt ? 0x6c1d22 : 0xa82520
+  const gold = nt ? 0x52f5ff : 0xf5cc3c
+  const marble = nt ? 0xcad8ee : 0xfaf8f2
+  heroBoxes.push([x, z, 28, 20, 0])
+
+  floor(parent, nt ? 0x263147 : 0xdcd6c8, x, 0.03, z, 32, 22)
+  const g = group(parent, x, 0, z, PI)
+
+  // Ceremonial crimson carpet approach & stepped 2-tier marble terrace
+  box(g, crimson, 0, 0.07, 6.2, 5.2, 0.06, 8.6)
+  box(g, plinth, 0, 0.35, 0, 12.6, 0.70, 11.4)
+  box(g, stone, 0, 0.88, 0, 9.6, 0.42, 8.8)
+  // Front 4 ceremonial granite steps
+  for (let j = 0; j < 4; j++) {
+    box(g, j % 2 ? plinth : cream, 0, 0.14 + j * 0.24, 5.8 + (3 - j) * 0.42, 5.8, 0.24, 0.44)
+  }
+  // Low carved balustrade posts framing the monument terrace
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      box(g, cream, sx * 5.8, 1.02, sz * 5.2, 0.48, 1.05, 0.48)
+      orb(g, gold, sx * 5.8, 1.62, sz * 5.2, 0.20)
+    }
+    // Symmetrical floral parterre beds with clipped evergreen hedge & autumn gold blossoms
+    const fx = sx * 9.8
+    box(g, plinth, fx, 0.36, 0, 5.8, 0.72, 12.4)
+    box(g, nt ? 0x16422c : 0x2f7d3a, fx, 0.82, 0, 4.8, 0.44, 11.2)
+    for (let k = -3; k <= 3; k += 2) {
+      orb(g, nt ? 0x42f5ff : 0xf8c828, fx, 1.12, k * 1.4, 0.48, 0.24, 0.48)
+    }
+  }
+
+  // Grand crimson granite pedestal with relief stone bands & golden plaque
+  box(g, crimson, 0, 2.75, 0, 4.4, 3.4, 4.4)
+  box(g, cream, 0, 1.24, 0, 5.0, 0.36, 5.0)
+  box(g, cream, 0, 4.55, 0, 4.9, 0.38, 4.9)
+  box(g, mat(gold, nt), 0, 4.22, 0, 4.55, 0.14, 4.55)
+
+  // Sculpted white-marble full-figure statue silhouette (long overcoat, shoulders, raised greeting arm, sculpted head)
+  const coatGeo = new T.CylinderGeometry(0.62, 0.96, 3.25, 12)
+  const coat = new T.Mesh(coatGeo, mat(marble))
+  coat.position.set(0, 6.38, 0); coat.castShadow = true; g.add(coat)
+  box(g, marble, 0, 7.65, 0, 1.56, 0.86, 0.92, 0.24)
+  // Raised right greeting arm & composed left arm holding coat lapel
+  const armR = cyl(g, marble, 0.88, 8.28, 0.28, 0.22, 1.38)
+  armR.rotation.set(-0.36, 0, -0.42)
+  orb(g, marble, 1.15, 8.92, 0.50, 0.22)
+  const armL = cyl(g, marble, -0.76, 7.25, 0.16, 0.22, 1.12)
+  armL.rotation.set(0.22, 0, 0.18)
+  cyl(g, marble, 0, 8.25, 0, 0.28, 0.45)
+  orb(g, marble, 0, 8.88, 0.04, 0.56, 0.64, 0.58)
+
+  face(g, mat(sign('毛主席像广场', nt ? '#52f5ff' : '#ffdf28', nt ? '#0c183a' : '#8c1e1a', 384, 96), nt), 0, 2.85, 2.24, 3.85, 0.96, 0)
+  if (nt) {
+    const uplight = new T.PointLight(0xffe096, 26, 22, 1.5)
+    uplight.position.set(0, 4.8, 3.4)
+    g.add(uplight)
+  }
+}
+
+// Landmark 6: 沙河校区南门 (264, 214) — 5-Bay Modern Chinese Ceremonial Campus South Gate (v1.4)
+export function buildShaheSouthGate(parent, heroBoxes, nt) {
+  const x = 264, z = 214, yaw = 0.32
+  const navy = nt ? 0x102a6c : 0x0b2d6b
+  const tile = nt ? 0x18397a : 0x143d7d
+  const stone = nt ? 0x3b4866 : 0xe8e2d5
+  const plinth = nt ? 0x263148 : 0xc0b9ac
+  const gold = nt ? 0x52f5ff : 0xffdf28
+  heroBoxes.push([x, z, 42, 8, yaw])
+
+  const g = group(parent, x, 0, z, yaw)
+  for (const e of [-1, 1]) {
+    // Primary monumental fluted piers (±14.5m) & flanking pedestrian piers (±20.5m)
+    box(g, plinth, e * 14.5, 0.7, 0, 4.6, 1.4, 4.0)
+    box(g, stone, e * 14.5, 5.8, 0, 3.4, 9.6, 3.0)
+    box(g, navy, e * 14.5, 11.1, 0, 4.2, 1.0, 3.8)
+    box(g, mat(gold, nt), e * 14.5, 11.72, 0, 3.8, 0.24, 3.4)
+    for (const s of [-1, 1]) box(g, navy, e * 14.5 + s * 1.3, 5.8, 0, 0.32, 7.6, 3.2)
+
+    box(g, plinth, e * 20.4, 0.55, 0, 3.0, 1.1, 2.8)
+    box(g, stone, e * 20.4, 4.2, 0, 2.2, 7.2, 2.2)
+    box(g, navy, e * 17.5, 7.4, 0, 6.4, 1.3, 2.0)
+    buildHippedRoof(g, 7.2, 3.6, 1.45, 8.05, tile, gold, e * 17.5, 0)
+  }
+
+  // Grand central crossbeam, bracket rhythm & tiered modern Chinese eave crown
+  box(g, navy, 0, 9.8, 0, 32.8, 2.9, 2.6)
+  box(g, mat(gold, nt), 0, 8.22, 0, 33.2, 0.26, 2.75)
+  box(g, stone, 0, 11.4, 0, 33.8, 0.36, 2.9)
+  for (let i = -11; i <= 11; i++) box(g, stone, i * 1.36, 11.76, 0, 0.38, 0.42, 3.1)
+  buildHippedRoof(g, 24.5, 4.8, 2.6, 12.0, tile, gold)
+
+  const signBg = nt ? '#061538' : '#0b2d6b', signFg = nt ? '#7cf7ff' : '#ffffff'
+  for (const e of [-1, 1]) {
+    face(g, mat(sign('北京邮电大学 沙河校区', signFg, signBg, 768, 128), nt), 0, 9.9, e * 1.38, 23.8, 2.25, e > 0 ? 0 : PI)
+  }
 }

@@ -528,6 +528,71 @@ function rectsOverlap(a, b, pad = -0.5) {
     assert.ok(mkCheck.bulletActive, 'Bullet-Bill BUPT Bus morph failed to activate')
     console.log('MK_ITEMS_CHECK:', JSON.stringify(mkCheck))
 
+    // 6b. Verify v1.3 features: Shahe 5 hazards, Benchmark Ghost on fresh vehicle, Cup mode session, Kobe shockwave & 3D VFX
+    const v13Check = await p.evaluate(() => {
+      // Shahe hazards density = 5 (3 bots + 2 buses)
+      qa.home(); qa.load(1); qa.setGameMode(0); qa.setHazards(true); qa.choose(5)
+      document.querySelectorAll('#vehicles button')[0].click()
+      qa.start(); qa.sim(3.5, { KeyW: true })
+      const shaheHazards = qa.r.hazards.list.length
+      // Kobe ult active shockwave + 3D VFX pool
+      qa.setEnergy(100); qa.useUlt(); qa.sim(0.15, { KeyW: true })
+      const vfxActive = qa.r.vfx.activeCount
+      // Fresh Bike Time Trial -> built-in Silver Benchmark Ghost spawns immediately!
+      qa.home(); qa.load(0); qa.setGameMode(1); qa.choose(0)
+      document.querySelectorAll('#vehicles button')[1].click()
+      qa.start(); qa.sim(4.2, { KeyW: true })
+      const benchGhost = { hasPos: !!qa.r.ghostPos, isBench: qa.r.ghostIsBenchmark }
+      // 4-Stage Cup mode initialization
+      qa.home(); qa.setGameMode(2); qa.setDifficulty(2); qa.start()
+      const cupInit = qa.getCupState()
+      return { shaheHazards, vfxActive, benchGhost, cupInit }
+    })
+    assert.equal(v13Check.shaheHazards, 5, 'Shahe 1.91km must spawn 5 hazards (3 bots + 2 buses)')
+    assert.ok(v13Check.vfxActive > 0, '3D VFX particle pool must emit live particles')
+    assert.equal(v13Check.benchGhost.hasPos, true, 'Fresh Bike Time Trial must spawn built-in benchmark ghost')
+    assert.equal(v13Check.benchGhost.isBench, true, 'Fresh Bike Time Trial ghost must flag ghostIsBenchmark')
+    assert.equal(v13Check.cupInit.total, 4, 'Grand Prix Cup must track 4 stages')
+    console.log('V13_CHECK PASSED:', JSON.stringify(v13Check))
+
+    // 6c. Verify v1.4/v1.5 features: Shahe Bridge elevation, Golden Ginkgo Coins, Tail-Leaf 404 Intercept, BUPT Cat, Achievements & Share Card
+    const v15Check = await p.evaluate(() => {
+      qa.home(); qa.load(1); qa.setGameMode(0); qa.setHazards(true); qa.choose(0)
+      document.querySelectorAll('#vehicles button')[0].click()
+      qa.start(); qa.sim(3.5, { KeyW: true })
+      const bridgeY = qa.c.at(1345, 0).y
+      const coinCount = qa.r.coins.length
+      // Pick up a Ginkgo Coin cleanly
+      const c0 = qa.r.coins[0]
+      qa.r.me.s = c0.s - 0.5; qa.r.me.d = c0.d; qa.sim(0.15, { KeyW: true })
+      const coinsAfter = qa.r.me.coins
+      // Test polite Campus Cat yield -> triggers cat_friend achievement & energy boost!
+      const cat = qa.r.hazards.cat
+      const hasCat = !!cat
+      if (cat) {
+        qa.r.me.s = cat.s - 0.6; qa.r.me.d = cat.d > 0 ? cat.d - 2.4 : cat.d + 2.4; qa.sim(0.2, { KeyW: true })
+      }
+      const achList = qa.getAchievements()
+      // Verify 720px share card renderer works from last race result payload
+      const shareW = qa.renderShareCard()
+      return { bridgeY, coinCount, coinsAfter, hasCat, catUnlocked: achList.includes('cat_friend'), achCount: achList.length, shareW }
+    })
+    assert.ok(v15Check.bridgeY >= 1.8, 'Shahe Twin Lakes Bridge elevation must be >= 1.8m')
+    assert.equal(v15Check.coinCount, 12, 'Track must spawn 12 Golden Ginkgo Coins')
+    assert.ok(v15Check.coinsAfter >= 1, 'Driving over Ginkgo Coin must increment player coin count')
+    assert.equal(v15Check.hasCat, true, 'Hazards ON must spawn wholesome BUPT Campus Cat')
+    assert.equal(v15Check.catUnlocked, true, 'Politely bypassing BUPT Campus Cat must unlock cat_friend achievement')
+    assert.equal(v15Check.shareW, 720, 'Offline share poster Canvas must render 720px PNG')
+    // Verify 4th Archives tab (Achievements) renders cleanly
+    await p.evaluate(() => qa.home())
+    await p.locator('#st-hub [data-go="archives"]').click()
+    await p.locator('#arcTabs button').nth(3).click()
+    await p.waitForTimeout(80)
+    const achCards = await p.locator('#arcBody .card').count()
+    assert.equal(achCards, 10, 'Achievements tab must render all 10 career achievement cards')
+    await p.locator('#arcBackBtn').click()
+    console.log('V14_V15_CHECK PASSED:', JSON.stringify(v15Check))
+
     // 7. Capture Night Reverse Track menu + live race shots
     for (const [ci, di, vi, ts, mShot, rShot] of [
       [2, 5, 0, 150, 'night_xitucheng_menu.png', 'night_xitucheng_race.png'],

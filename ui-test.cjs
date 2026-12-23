@@ -8,6 +8,7 @@ function loadEsm(entryCode) {
     bundle: true,
     write: false,
     format: 'esm',
+    loader: { '.rgb': 'binary', '.jpg': 'dataurl' },
     target: 'es2020'
   })
   return import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].contents).toString('base64'))
@@ -353,4 +354,74 @@ function makeFakeAudioContext() {
   assert.ok(Math.abs(sideU - 4) < 0.01 && Math.abs(frontU - 20) < 0.01, `masonryBox world UV ratio wrong: sideU=${sideU}, frontU=${frontU}`)
   assert.equal(mb.material[2], dummyRoof, 'Roof face (+Y) must use dedicated roofMat instead of stretched window facade')
   console.log('UI-TEST Phase 6 PASSED')
+
+  // === Phase 7 (v1.3): Cup Progression, Difficulty Tiers, Medals, Benchmark Ghost, VFX & BGM Toggle ===
+  const progMod = await loadEsm("export { course } from './engine.js'; export * from './progression.js'")
+  assert.equal(progMod.DIFFICULTIES.length, 3, 'Must define 3 difficulty tiers')
+  const cup = progMod.createCupSession(0, 0, 1)
+  assert.equal(cup.trackIndex, 0)
+  cup.recordStage(0, [{ id: 0, rank: 1, me: true, time: 110 }, { id: 1, rank: 2, me: false, time: 112 }])
+  assert.equal(cup.stage, 1)
+  assert.equal(cup.trackIndex, 1)
+  assert.equal(cup.getCupStandings()[0].pts, 10)
+  const c0p = progMod.course(0)
+  const mKart = progMod.getMedalTargets(c0p, 0), mBike = progMod.getMedalTargets(c0p, 1)
+  assert.ok(mKart.gold < mKart.silver && mKart.silver < mKart.bronze, 'Medal target ordering invalid')
+  assert.ok(mBike.gold > mKart.gold, 'Bike medal targets must calibrate independently from Kart')
+  assert.equal(progMod.evaluateMedal(mKart.gold - 1, mKart).tier, 'gold')
+  const bGhost = progMod.buildBenchmarkGhost(c0p, 1, 0)
+  assert.ok(bGhost.benchmark && bGhost.pts.length > 100, 'Benchmark ghost must generate smooth multi-lap points')
+  // Separate BGM toggle must silence BGM without killing master SFX
+  assert.equal(typeof audioMod.toggleBgm, 'function')
+  assert.equal(audioMod.toggleBgm(), false)
+  assert.equal(audioMod.getBgmState().bgmOn, false)
+  assert.equal(audioMod.toggleBgm(), true)
+  assert.ok(/id=["']bgmToggle["']/.test(html) && /id=["']difficulty["']/.test(html), 'index.html missing #bgmToggle or #difficulty')
+  const vfxMod = await loadEsm("export { T } from './engine.js'; export * from './vfx.js'")
+  const vGrp = new vfxMod.T.Group()
+  const vfx = vfxMod.createRaceVfx(vGrp)
+  vfx.emitDrift(0, 0, 0, 0, 1, 1, 0, 2, 2)
+  vfx.emitBurst(0, 0, 0)
+  vfx.triggerShake(0.3, 3.0)
+  vfx.update(0.016)
+  assert.ok(vfx.activeCount > 0 && vfx.getCameraImpulse().fov > 0, '3D VFX pool & camera impulse must activate')
+  console.log('UI-TEST Phase 7 (v1.3) PASSED')
+
+  // === Phase 8 (v1.4): Scannable QR Code, Shahe Bridge Elevation, 6 Handcrafted Landmarks & Campus Life ===
+  const qrMod = await loadEsm("export * from './qr.js'")
+  const qrRes = qrMod.encodeQr('https://naoto639.github.io/bupt-kart/')
+  assert.equal(qrRes.size, 29, 'Version 3-L QR must be 29x29 modules')
+  // Check top-left, top-right, bottom-left 7x7 finder corners & fixed dark module (21, 8)
+  for (const [r0, c0] of [[0, 0], [0, 22], [22, 0]]) {
+    assert.equal(qrRes.modules[r0][c0], 1, 'Finder outer border must be dark')
+    assert.equal(qrRes.modules[r0 + 3][c0 + 3], 1, 'Finder center must be dark')
+    assert.equal(qrRes.modules[r0 + 1][c0 + 1], 0, 'Finder inner ring must be light')
+  }
+  assert.equal(qrRes.modules[21][8], 1, 'QR fixed dark module (size-8, 8) must be 1')
+  assert.equal(qrRes.modules[22][22], 1, 'Version 3 alignment center (22, 22) must be 1')
+  assert.equal(typeof lmMod.buildMaoPlaza, 'function', 'landmarks.js must export buildMaoPlaza')
+  assert.equal(typeof lmMod.buildShaheSouthGate, 'function', 'landmarks.js must export buildShaheSouthGate')
+  const lifeMod = await loadEsm("export * from './campus-life.js'")
+  assert.equal(typeof lifeMod.buildCampusLife, 'function', 'campus-life.js must export buildCampusLife')
+  const shC = progMod.course(1), shRev = progMod.course(3)
+  assert.ok(shC.elevation(1345) > 1.8 && shRev.elevation(shRev.length - 1345) > 1.8, 'Both forward & reverse Shahe tracks must elevate Twin Lakes Bridge')
+  audioMod.sound('jiaziBell')
+  console.log('UI-TEST Phase 8 (v1.4) PASSED')
+
+  // === Phase 9 (v1.5): AI Personas, Sunset BGM Track, Achievements & Share Card, Dynamic Mobile Pedal ===
+  const achMod = await loadEsm("export * from './achievements.js'")
+  assert.equal(achMod.ACHIEVEMENTS.length, 10, 'Must define 10 BUPT career achievements')
+  assert.equal(typeof achMod.renderShareCardCanvas, 'function', 'achievements.js must export renderShareCardCanvas')
+  // Shahe Sunset independent 3rd race BGM track (sunset=true, night=false -> 2900Hz warm filter!)
+  audioMod.bgm(false)
+  audioMod.bgm(true, false, false, true)
+  const stSun = audioMod.getBgmState()
+  assert.equal(stSun.sunset, true, 'Shahe Sunset track must activate sunset BGM mode')
+  assert.equal(stSun.filterHz, 2900, 'Shahe Sunset BGM filter must sit at 2900Hz')
+  audioMod.bgm(false)
+  audioMod.sound('coin'); audioMod.sound('meow')
+  assert.equal(progMod.AI_PERSONAS.length, 6, 'Must define 6 distinct AI driver personas')
+  assert.ok(/id=["']tPedal["']/.test(html) && /id=["']coinHud["']/.test(html), 'index.html missing #tPedal or #coinHud')
+  assert.ok(/data-tab=["']3["']/.test(html), 'index.html #arcTabs missing 4th achievements tab')
+  console.log('UI-TEST Phase 9 (v1.5) PASSED')
 })().catch(e => { console.error(e); process.exit(1) })

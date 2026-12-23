@@ -1,7 +1,9 @@
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {T,V,PI,tau,cos,sin,atan2,hypot,min,max,abs,clamp,random as R,reset,group,box,orb,cyl,mesh,mat,texture,face,floor,sign,instancer,maps} from './engine'
 import {createSkyMaterial,bakeCampusShade,applyShadeToMaterial,createFoliageBaker} from './campus-art'
-import {createFacadeMaterials,masonryBox,buildWestGate,buildJiaoYi,buildShaheLibrary,buildJiaziBell} from './landmarks'
+import {createFacadeMaterials,masonryBox,buildWestGate,buildJiaoYi,buildShaheLibrary,buildJiaziBell,buildMaoPlaza,buildShaheSouthGate} from './landmarks'
+import {encodeQr} from './qr'
+import {buildCampusLife} from './campus-life'
 
 function stadium(p,x,z,w,d,angle=0){
  const q=group(p,x,.02,z,angle)
@@ -43,6 +45,7 @@ function makeCourtTex(){
 }
 
 function architecture(p,mp,sh,nt,add,heroBoxes){
+ let bellRig=null
  const {mats:facMats,roof:roofMat}=createFacadeMaterials(nt)
  const navy=nt?0x112b6e:0x0b2d6b,stone=nt?0x3a4663:0xeeeae0,cream=nt?0x465270:0xf6f1e4
 
@@ -80,14 +83,8 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   // 1. Handcrafted 北邮西门牌坊 (-242, 46)
   buildWestGate(p,heroBoxes,nt)
 
-  // 2. 毛主席像中心花园广场 (-107, 63) right beside the West Gate central axis! (clear of z=44 & z=93 roads)
-  floor(p,0xd9d3c5,-107,.03,63,34,24)
-  const stat=group(p,-107,0,63,PI)
-  box(stat,0xdcd6c8,0,.6,0,10,1.2,10)
-  box(stat,0xb82924,0,2.8,0,4.2,3.4,4.2) // crimson pedestal
-  box(stat,0xf7f5ef,0,6.6,0,1.6,4.2,1.5,.3) // stylized white marble statue silhouette
-  orb(stat,0xf7f5ef,0,9.3,0,.68)
-  face(stat,sign('毛主席像广场','#ffdf28','#9c221d',384,96),0,2.9,2.15,3.8,.95,0)
+  // 2. Handcrafted 毛主席像中心花园广场 (-107, 63) right beside the West Gate central axis!
+  buildMaoPlaza(p,heroBoxes,nt)
 
   // 3. 校训石 ("厚德博学 敬业乐群") at (-176, 62) facing West Gate axis
   const motto=group(p,-176,0,62,PI)
@@ -155,26 +152,27 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   building(78,-48,98,84,22,.32,0,'公共教学楼',true,0x7a392e)
 
   // 2. Handcrafted 甲子钟亭 (-185, -74)
-  buildJiaziBell(p,heroBoxes,nt)
+  bellRig=buildJiaziBell(p,heroBoxes,nt)
 
-  const qr=texture(256,256,g=>{
-   g.fillStyle=nt?'#0b1834':'#dcd8ce';g.fillRect(0,0,256,256)
-   g.fillStyle=nt?'#3cf5ff':'#2a3b52'
-   for(let y=0;y<16;y++)for(let x=0;x<16;x++){
-    const corner=(x<5&&y<5)||(x>10&&y<5)||(x<5&&y>10)
-    if(corner||((x*7+y*13+x*y)%5===0))g.fillRect(x*16+2,y*16+2,12,12)
+  // Real scannable QR Code Plaza pointing to BUPT Kart online play URL!
+  const qrData=encodeQr('https://naoto639.github.io/bupt-kart/')
+  const qr=texture(512,512,g=>{
+   const pad=2,tot=qrData.size+pad*2,cell=512/tot
+   g.fillStyle=nt?'#081430':'#ece8de';g.fillRect(0,0,512,512)
+   g.fillStyle=nt?'#48f5ff':'#0b2454'
+   for(let r=0;r<qrData.size;r++)for(let c=0;c<qrData.size;c++){
+    if(qrData.modules[r][c])g.fillRect((c+pad)*cell,(r+pad)*cell,Math.ceil(cell),Math.ceil(cell))
    }
   })
   floor(p,mat(qr,nt),8,.05,-208,34,34,.32)
+  // Stylish photo-check-in placard at plaza north-east corner (well clear of track!)
+  const qrSign=group(p,22,0,-220,.32)
+  for(const e of [-1,1])cyl(qrSign,0x203a68,e*2.4,1.6,0,.11,3.2)
+  box(qrSign,navy,0,2.85,0,5.4,1.35,.22,.05)
+  for(const e of [-1,1])face(qrSign,mat(sign('扫码打卡 / 沙河二维码广场',nt?'#52f5ff':'#ffdf28',nt?'#061436':'#0b2d6b',512,112),nt),0,2.85,e*.13,5.0,1.05,e>0?0:PI)
 
-  const gateS=group(p,264,0,214,.32)
-  for(let e of [-1,1]){
-   box(gateS,0xe4dfd3,e*15,5.5,0,4.2,11,3.6)
-   box(gateS,navy,e*15,11.5,0,4.8,1.1,4.2)
-  }
-  box(gateS,navy,0,9.8,0,34,2.8,2.6)
-  box(gateS,0xffdf28,0,8.3,0,34.2,.26,2.7)
-  for(let e of [-1,1])face(gateS,sign('北京邮电大学 沙河校区','#ffffff','#0b2d6b',768,120),0,9.9,e*1.35,23,2.2,e>0?0:PI)
+  // 3. Handcrafted 沙河校区南门 (264, 214)
+  buildShaheSouthGate(p,heroBoxes,nt)
 
   stadium(p,-311,-163,108,186,.34)
  }
@@ -193,6 +191,7 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   let shortName=name.length>10?name.slice(0,10):name
   building(x,z,w-.8,d-.8,min(11,max(2,n))*3.5,a,kind,shortName,rich,rich?(sh?navy:0x7e3a2f):0)
  }
+ return {bellRig}
 }
 
 export function scenery(scene,c){
@@ -278,7 +277,8 @@ export function scenery(scene,c){
   add('box',nt?(w<=2.8?0x2b3650:0x1b2236):(w<=2.8?0xd4cab8:w>=7?0x575d66:0x7c838e),(x+u)/2,-.07,(z+v)/2,w,.09,hypot(u-x,v-z)+.6,atan2(u-x,v-z))
  }
 
- architecture(p,mp,sh,nt,add,heroBoxes)
+ const {bellRig}=architecture(p,mp,sh,nt,add,heroBoxes)
+ let bellRingTimer=0
 
  for(let j=0;j<42;j++){
   let a=tau*j/42,r=680+R()*190,x=sin(a)*r,z=cos(a)*r
@@ -348,17 +348,18 @@ export function scenery(scene,c){
   if(R()<.42)add('low',R()<.55?0x5d8f34:0xdba82a,x,.46,z,1.7,.76,2.6,v.angle)
  }
 
- // Shahe Sunset & Moonlit Causeway glowing streetlamps (auto-mapped for forward OR reverse!)
+ // Shahe Sunset & Moonlit Causeway glowing streetlamps (auto-mapped for forward OR reverse + riding bridge elevation!)
  if(sh){
   const sA=c.reverse?Math.max(10,L-1620):1210,sB=c.reverse?Math.min(L-10,L-1210):1620
   for(let s=sA;s<sB;s+=34)for(const e of [-1,1]){
    const v=at(s,e*(W+2.8))
    if(c.pts.some((pt,k)=>k%5===0&&hypot(pt.x-v.x,pt.z-v.z)<W+1.8))continue
-   add('pole',0x2a3346,v.x,3.4,v.z,.16,6.8,.16)
-   orb(p,mat(nt?0x66f0ff:0xffe194,true),v.x,6.9,v.z,nt?.64:.52)
+   add('pole',0x2a3346,v.x,v.y+3.4,v.z,.16,6.8,.16)
+   orb(p,mat(nt?0x66f0ff:0xffe194,true),v.x,v.y+6.9,v.z,nt?.64:.52)
   }
  }
 
+ const campusLife=buildCampusLife(p,c,add,inLake,nt)
  const shade=bakeCampusShade(mp,heroBoxes,treeSpots,sh,nt)
  c.shade=shade
  applyShadeToMaterial(grassMat,shade,'bupt_ground')
@@ -423,7 +424,8 @@ export function scenery(scene,c){
  }
 
  return {
-  p,dome,
+  p,dome,campusLife,
+  ringJiaziBell(){bellRingTimer=4.5},
   setShowcase(pos,yaw,on){
    showcaseRig.visible=!!(on&&pos)
    if(on&&pos){showcaseRig.position.copy(pos);showcaseRig.rotation.y=yaw}
@@ -432,6 +434,13 @@ export function scenery(scene,c){
    sky.uniforms.time.value=t
    if(water)water.material.uniforms.time.value=t
    dome.position.copy(cam.position)
+   campusLife.update(t)
+   if(bellRig&&bellRingTimer>0){
+    bellRingTimer=max(0,bellRingTimer-.016)
+    const decay=bellRingTimer/4.5
+    bellRig.bellMesh.rotation.z=sin(t*7.5)*.14*decay
+    bellRig.ram.position.z=2.65-abs(sin(t*5.0))*.72*decay
+   }
    if(fountainJets.length){
     for(const j of fountainJets){
      const s=.55+.45*sin(t*(j.center?3.2:4.5)+j.ph)

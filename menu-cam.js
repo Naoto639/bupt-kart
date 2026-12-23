@@ -44,7 +44,7 @@ export function createMenuCamera() {
       }
 
       if (vehicleObj) {
-        vehicleObj.root.position.set(v.x, 0.11, v.z)
+        vehicleObj.root.position.set(v.x, v.y + 0.11, v.z)
         const stageYaw =
           stage === 'machine' ? 0.34 * sin(now * 0.55) * motion :
           stage === 'driver' ? -0.18 + 0.10 * sin(phase * 0.9) * motion :
@@ -53,7 +53,7 @@ export function createMenuCamera() {
         vehicleObj.animate(now, 0.03, false, false, 0, smoothstep(pose), smoothstep(wave), 0, null, 0)
       }
 
-      const rootPos = vehicleObj ? vehicleObj.root.position : new V(v.x, 0.11, v.z)
+      const rootPos = vehicleObj ? vehicleObj.root.position : new V(v.x, v.y + 0.11, v.z)
       const aspect = cam.aspect || 16 / 9
       let tgtFov = 49
 
@@ -61,8 +61,8 @@ export function createMenuCamera() {
         const ahead = c.at(sPos + 28, 0), behind = c.at(sPos - 18, 0)
         const f = new V(sin(v.angle), 0, cos(v.angle)), right = new V(-f.z, 0, f.x)
         const sway = sin(now * 0.28) * 3.2 * motion
-        tgtPos.set(behind.x, portrait ? 15.2 : 13.8, behind.z).addScaledVector(right, sway + (portrait ? 0 : -2.6))
-        tgtLook.set(ahead.x, 1.1, ahead.z).addScaledVector(right, portrait ? 0 : -4.2)
+        tgtPos.set(behind.x, behind.y + (portrait ? 15.2 : 13.8), behind.z).addScaledVector(right, sway + (portrait ? 0 : -2.6))
+        tgtLook.set(ahead.x, ahead.y + 1.1, ahead.z).addScaledVector(right, portrait ? 0 : -4.2)
         tgtFov = portrait ? 56 : 54
       } else {
         const rig = RIGS[stage] || RIGS.hub
@@ -75,8 +75,8 @@ export function createMenuCamera() {
         tgtFov = rig.fov[pi]
         tgtLook.copy(rootPos).addScaledVector(right, rightBias)
         tgtPos.copy(tgtLook).addScaledVector(f, -dist)
-        tgtPos.y = rig.y[pi] + m * rig.yM[pi]
-        tgtLook.y = rig.lookY[pi] + m * rig.lookYM[pi]
+        tgtPos.y = v.y + rig.y[pi] + m * rig.yM[pi]
+        tgtLook.y = v.y + rig.lookY[pi] + m * rig.lookYM[pi]
       }
 
       const alpha = needsSnap || reducedMotion ? 1 : 1 - Math.exp(-Math.max(0.001, dt) * 6.5)
@@ -106,20 +106,20 @@ export function applyCountdownSweep(cam, runs, c, mode = 0, portrait = false, re
 
   cam.fov = mix(portrait ? 66 : 52, portrait ? 76 : 60, t)
   cam.updateProjectionMatrix()
-  cam.position.set(mix(sp.x, ep.x, t), mix(1.68 + rise * 0.6, 3.10 + rise, t), mix(sp.z, ep.z, t))
-  cam.lookAt(mix(sl.x, el.x, t), mix(1.15 + rise * 0.5, 0.97 + rise, t), mix(sl.z, el.z, t))
+  cam.position.set(mix(sp.x, ep.x, t), mix(sp.y + 1.68 + rise * 0.6, ep.y + 3.10 + rise, t), mix(sp.z, ep.z, t))
+  cam.lookAt(mix(sl.x, el.x, t), mix(sl.y + 1.15 + rise * 0.5, el.y + 0.97 + rise, t), mix(sl.z, el.z, t))
   return { sweeping: true, progress: t }
 }
 
-export function updatePodiumCam(cam, k, c, _now, elapsedEnd = 0, portrait = false, reducedMotion = false) {
-  const v = c.at(k.s, k.d)
-  const a = v.angle + PI - 0.42 + (reducedMotion ? 0 : sin(elapsedEnd * 0.55) * 0.18)
+export function updatePodiumCam(cam, k, c, _now, elapsedEnd = 0, portrait = false, reducedMotion = false, multiPodium = false, anchor = null) {
+  const v = anchor || c.at(k.s, k.d)
+  const a = v.angle + PI - (multiPodium ? 0.24 : 0.42) + (reducedMotion ? 0 : sin(elapsedEnd * 0.55) * 0.16)
   const f = new V(sin(a), 0, cos(a)), right = new V(-f.z, 0, f.x)
-  const dist = portrait ? 6.4 : 4.55
-  const look = new V(v.x, portrait ? 0.65 : 1.25, v.z).addScaledVector(right, portrait ? 0 : -dist * (cam.aspect || 16 / 9) * 0.23)
+  const dist = multiPodium ? (portrait ? 8.0 : 6.45) : (portrait ? 6.4 : 4.55)
+  const look = new V(v.x, v.y + (portrait ? 0.68 : 1.32), v.z).addScaledVector(right, portrait ? 0 : -dist * (cam.aspect || 16 / 9) * (multiPodium ? 0.21 : 0.23))
   const pos = look.clone().addScaledVector(f, -dist)
-  pos.y = portrait ? 2.15 : 1.72
-  cam.fov = portrait ? 52 : 46
+  pos.y = v.y + (multiPodium ? (portrait ? 2.55 : 2.15) : (portrait ? 2.15 : 1.72))
+  cam.fov = multiPodium ? (portrait ? 55 : 49) : (portrait ? 52 : 46)
   cam.updateProjectionMatrix()
   cam.position.copy(pos)
   cam.lookAt(look)

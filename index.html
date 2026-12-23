@@ -241,10 +241,16 @@ h1 b{color:var(--cyan);font-weight:900}
 #stats{display:block;font-size:.74em;color:var(--aqua);margin:.25em 0}
 #record{display:block;font-size:.68em;color:#a8d2ff;font-variant-numeric:tabular-nums}
 
-.segRow{display:grid;grid-template-columns:1fr 1fr;gap:.55em}
+.segRow{display:grid;grid-template-columns:1.35fr 1fr;gap:.55em}
+.segRow.full{grid-template-columns:1fr}
 .seg{display:flex;gap:3px;padding:3px;background:var(--plate);border:1.5px solid rgba(0,229,255,.35);clip-path:var(--cut-8)}
-.seg button{flex:1;padding:.48em .3em;font-size:.76em;font-weight:800;color:#9cc8f7;white-space:nowrap;clip-path:var(--cut-6)}
+.seg button{flex:1;padding:.46em .24em;font-size:.73em;font-weight:800;color:#9cc8f7;white-space:nowrap;clip-path:var(--cut-6)}
 .seg button.sel{background:var(--cyan);color:var(--abyss)}
+.medal-pill{display:inline-block;padding:.12em .55em;margin-left:.4em;font-size:.78em;font-weight:900;clip-path:var(--cut-6);vertical-align:middle}
+.medal-pill.gold{background:linear-gradient(90deg,#ffd838,#fff3a0);color:#141a2e}
+.medal-pill.silver{background:linear-gradient(90deg,#b8d4ec,#f0f8ff);color:#0b1a36}
+.medal-pill.bronze{background:linear-gradient(90deg,#d98a4a,#ffcb98);color:#1b1208}
+.cup-pts{color:var(--cyan);font-weight:900;margin-left:.45em;font-variant-numeric:tabular-nums}
 
 /* STAGE 5: ARCHIVES (FULL-BLEED DOSSIER) */
 #arcTabs{display:flex;gap:.55em;flex-wrap:wrap}
@@ -261,6 +267,12 @@ h1 b{color:var(--cyan);font-weight:900}
 .skillTag{font-size:.76em;color:var(--cyan);margin:.24em 0 .16em;font-weight:900}
 .card p{font-size:.72em;line-height:1.48;margin:.18em 0;color:#d6ebff;font-weight:500}
 .card .pas{color:var(--aqua);font-size:.7em;font-weight:700}
+.card.ach-locked{opacity:.58;border-left-color:rgba(124,247,255,.28)}
+.card.ach-unlocked{border-left-color:#ffd838;background:linear-gradient(120deg,rgba(14,48,118,.92),rgba(5,20,56,.90))}
+.card.ach-unlocked .tag{background:#ffd838;color:#08142e}
+.ach-summary{display:flex;align-items:center;gap:.8em;margin-bottom:.65em;padding:.5em .85em;background:var(--plate);border-left:3.5px solid var(--cyan);font-size:.78em;color:var(--aqua)}
+.ach-bar{flex:1;height:6px;background:rgba(255,255,255,.14);transform:skewX(-18deg);overflow:hidden}
+.ach-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),#ffd838)}
 .arc-keys{margin-top:.75em;padding:.65em .95em;background:var(--plate);border-left:3px solid var(--azure);font-size:.74em;line-height:1.65;color:#cfe7ff;font-weight:600}
 .arc-keys b{color:var(--cyan)}
 
@@ -430,6 +442,7 @@ h1 b{color:var(--cyan);font-weight:900}
 #draftFill{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--cobalt),var(--cyan))}
 #draftBar.bus #draftFill{background:linear-gradient(90deg,var(--cyan),#fff);box-shadow:0 0 8px var(--cyan)}
 .spd-top{display:flex;align-items:baseline;justify-content:flex-end;gap:4px}
+#coinHud{margin-right:auto;font-size:10.5px;font-weight:900;color:#ffd838;letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
 #km{font-size:clamp(24px,4.8vh,40px);line-height:.88;color:#fff;font-variant-numeric:tabular-nums;text-shadow:2px 2px 0 var(--cobalt)}
 .spd-unit{font-size:10px;color:var(--cyan);letter-spacing:.06em}
 #rpmSegs{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;margin-top:5px}
@@ -554,7 +567,11 @@ h1 b{color:var(--cyan);font-weight:900}
   .dock-seg{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:.18em .3em;font-size:.94em}
   #start{flex:none;padding:.44em 1.15em;font-size:.78em;clip-path:var(--cut-8)}
   #site,#radarWrap .r-lbl{display:none}
-  #hud-tl{left:calc(8px + var(--sal));top:calc(8px + var(--sat));gap:6px}
+  #hud-tl{left:calc(6px + var(--sal));top:calc(8px + var(--sat));gap:5px}
+  #timing{gap:6px;padding:3px 8px;font-size:10.5px}
+  #delta{padding-left:6px}
+  #tools.in-race{top:calc(8px + var(--sat));right:calc(6px + var(--sar));gap:4px}
+  #tools.in-race .utilBtn{width:24px;height:24px;font-size:11px}
   #tAuto{top:calc(60px + var(--sat));left:calc(8px + var(--sal))}
   #topBar{top:calc(60px + var(--sat));right:calc(8px + var(--sar))}
   #item,#ultBtn{height:32px;font-size:10.5px}
@@ -721,8 +738,11 @@ h1 b{color:var(--cyan);font-weight:900}
         <button class="arrowBtn" id="next" aria-label="下一条赛道"></button>
       </div>
       <div class="segRow">
-        <div id="modes" class="seg"><button>竞速赛</button><button>计时赛</button></div>
+        <div id="modes" class="seg"><button>竞速赛</button><button>计时赛</button><button>4站杯赛</button></div>
         <div id="hazardsToggle" class="seg"><button>机关开</button><button>机关关</button></div>
+      </div>
+      <div class="segRow full">
+        <div id="difficulty" class="seg"><button>休闲 50CC</button><button>校队 100CC</button><button>卷王 150CC</button></div>
       </div>
     </div>
 
@@ -736,6 +756,7 @@ h1 b{color:var(--cyan);font-weight:900}
         <button data-tab="0" class="sel">车手技能档案 (6)</button>
         <button data-tab="1">北邮 7 大道具</button>
         <button data-tab="2">校园机关与操控</button>
+        <button data-tab="3">生涯成就 (10)</button>
       </div>
       <div id="arcBody"></div>
     </div>
@@ -809,12 +830,12 @@ h1 b{color:var(--cyan);font-weight:900}
   <!-- Bottom-Right Compact Speed + Draft Bar + 10-Seg RPM + Drift Bar -->
   <div id="speed">
     <div id="draftBar"><i id="draftFill"></i></div>
-    <div class="spd-top"><b id="km">0</b><span class="spd-unit">KM/H</span></div>
+    <div class="spd-top"><span id="coinHud"></span><b id="km">0</b><span class="spd-unit">KM/H</span></div>
     <div id="rpmSegs"></div>
     <div id="drift"><div id="charge"></div></div>
   </div>
 
-  <!-- Mobile Auto-Gas Top Switch + 6-Key Reflex Thumb Controls -->
+  <!-- Mobile Auto-Gas Top Switch + 6-Key Reflex Thumb Controls (Pedal auto-switches Gas/Brake with Auto-Gas!) -->
   <button id="tAuto" class="on">自动油门</button>
   <div id="touch">
     <button data-key="KeyA" aria-label="左转">◀</button>
@@ -823,7 +844,7 @@ h1 b{color:var(--cyan);font-weight:900}
     <button id="tItem">道具</button>
     <button id="tUlt">大招</button>
     <button data-key="Space">漂移</button>
-    <button data-key="KeyW">油门</button>
+    <button id="tPedal" data-key="KeyW">油门</button>
   </div>
 </div>
 
@@ -834,6 +855,7 @@ h1 b{color:var(--cyan);font-weight:900}
     <div id="clockZh">西土城校区</div>
   </div>
   <button class="utilBtn" id="sound" title="声音 M" aria-label="切换声音"></button>
+  <button class="utilBtn" id="bgmToggle" title="配乐 N" aria-label="切换配乐"></button>
   <button class="utilBtn" id="full" title="全屏" aria-label="切换全屏"></button>
   <button class="utilBtn off" id="pause" title="暂停 Esc" aria-label="暂停比赛"></button>
 </div>

@@ -1,5 +1,5 @@
-let ctx,gain,bgmGain,bgmFilter,menuGain,engine,volume,on=true
-let bgmTimer=null,bgmStep=0,bgmRunning=false,bgmFast=false,bgmNight=false
+let ctx,gain,bgmGain,bgmFilter,menuGain,engine,engineSub,volume,subVol,driftSrc,driftFilter,driftGain,on=true,bgmEnabled=true
+let bgmTimer=null,bgmStep=0,bgmRunning=false,bgmFast=false,bgmNight=false,bgmSunset=false
 let menuTimer=null,menuStep=0,menuRunning=false,menuNight=false
 
 export function activate(){
@@ -12,38 +12,82 @@ export function activate(){
    bgmFilter.type='lowpass';bgmFilter.frequency.value=2600;bgmFilter.Q.value=1.15
    bgmGain.connect(bgmFilter).connect(gain)
   }else bgmGain.connect(gain)
-  menuGain=ctx.createGain();menuGain.gain.value=.16;menuGain.connect(gain)
+  menuGain=ctx.createGain();menuGain.gain.value=bgmEnabled?.16:.0001;menuGain.connect(gain)
   engine=ctx.createOscillator();engine.type='triangle'
   volume=ctx.createGain();volume.gain.value=0
   engine.connect(volume).connect(gain);engine.start()
+  // Sub-harmonic warm layer for richer kart/scooter rumble
+  engineSub=ctx.createOscillator();engineSub.type='sine'
+  subVol=ctx.createGain();subVol.gain.value=0
+  engineSub.connect(subVol).connect(gain);engineSub.start()
+  // Filtered white-noise tire scrub layer for continuous drift audio (guarded for test mocks)
+  if(typeof ctx.createBuffer==='function'&&typeof ctx.createBufferSource==='function'&&ctx.createBiquadFilter){
+   const len=Math.max(4096,Math.floor((ctx.sampleRate||44100)*1.2))
+   const buf=ctx.createBuffer(1,len,ctx.sampleRate||44100)
+   const ch=buf.getChannelData(0)
+   for(let i=0;i<len;i++)ch[i]=Math.random()*2-1
+   driftSrc=ctx.createBufferSource();driftSrc.buffer=buf;driftSrc.loop=true
+   driftFilter=ctx.createBiquadFilter();driftFilter.type='bandpass';driftFilter.frequency.value=1100;driftFilter.Q.value=1.8
+   driftGain=ctx.createGain();driftGain.gain.value=0
+   driftSrc.connect(driftFilter).connect(driftGain).connect(gain);driftSrc.start()
+  }
  }
  if(ctx.state==='suspended')ctx.resume()
 }
 export function mute(){
  activate();on=!on;gain.gain.value=on?.28:0
  if(on){
-  if(bgmRunning&&!bgmTimer){rampGain(bgmGain,.22,.08);bgmTick()}
-  if(menuRunning&&!menuTimer){rampGain(menuGain,.16,.08);menuBgmTick()}
+  if(bgmRunning&&bgmEnabled&&!bgmTimer){rampGain(bgmGain,.22,.08);bgmTick()}
+  if(menuRunning&&bgmEnabled&&!menuTimer){rampGain(menuGain,.16,.08);menuBgmTick()}
  }else{
   if(bgmTimer){clearTimeout(bgmTimer);bgmTimer=null}
   if(menuTimer){clearTimeout(menuTimer);menuTimer=null}
  }
  return on
 }
+export function toggleBgm(){
+ activate();bgmEnabled=!bgmEnabled
+ if(!bgmEnabled){
+  if(bgmTimer){clearTimeout(bgmTimer);bgmTimer=null}
+  if(menuTimer){clearTimeout(menuTimer);menuTimer=null}
+  rampGain(bgmGain,.0001,.10);rampGain(menuGain,.0001,.10)
+ }else if(on){
+  if(bgmRunning&&!bgmTimer){rampGain(bgmGain,.22,.10);bgmTick()}
+  if(menuRunning&&!menuTimer){rampGain(menuGain,.16,.10);menuBgmTick()}
+ }
+ return bgmEnabled
+}
+export function isBgmOn(){return bgmEnabled}
 
 // Distinct drivetrain voice per vehicle:
-// 0 Kart: throaty racing rumble | 1 Campus Bike: quiet breeze glide | 2 E-Scooter: high-tech electric turbine whine
+// 0 Kart: warm dual-osc racing rumble | 1 Campus Bike: quiet breeze whisper | 2 E-Scooter: clean electric turbine
 export function motor(speed,boost,mode=0){
  if(!ctx)return
  const now=ctx.currentTime
  if(mode===1){
   volume.gain.setTargetAtTime(0,now,.04)
+  if(subVol)subVol.gain.setTargetAtTime(speed?minVol(.022,speed*.0008):0,now,.05)
+  if(engineSub)engineSub.frequency.setTargetAtTime(190+speed*4.5,now,.06)
   return
  }
- const pitch=mode===2?(135+speed*5.4):(46+speed*3.3+Math.sin(now*47)*3.2)
+ const pitch=mode===2?(135+speed*5.4):(46+speed*3.3+Math.sin(now*47)*2.8)
  engine.type=mode===2?'sine':'triangle'
  engine.frequency.setTargetAtTime(pitch+(boost?(mode===2?55:34):0),now,.035)
- volume.gain.setTargetAtTime(speed?(mode===2?.36:1)*(.08+speed*.0032):0,now,.05)
+ volume.gain.setTargetAtTime(speed?(mode===2?.36:.88)*(.08+speed*.0030):0,now,.05)
+ if(engineSub&&subVol){
+  engineSub.frequency.setTargetAtTime(pitch*.5,now,.04)
+  subVol.gain.setTargetAtTime(speed?(mode===2?.14:.42)*(.06+speed*.002):0,now,.05)
+ }
+}
+function minVol(a,b){return a<b?a:b}
+
+// Continuous filtered tire scrub feedback during arcade drift
+export function driftAudio(intensity=0,tier=0){
+ if(!ctx||!driftGain||!driftFilter)return
+ const now=ctx.currentTime
+ const active=on&&intensity>0.05
+ driftGain.gain.setTargetAtTime(active?Math.min(.16,.05+intensity*.09):0,now,.04)
+ if(active)driftFilter.frequency.setTargetAtTime(920+tier*340+intensity*260,now,.05)
 }
 
 function tone(freq,t,dur,type='triangle',vol=.32,endFreq=0,dest=null){
@@ -88,9 +132,26 @@ const nightChords={
  0:[220,261.6,329.6],8:[174.6,220,261.6],16:[261.6,329.6,392],24:[293.7,349.2,440],
  32:[174.6,220,261.6],40:[220,261.6,329.6],48:[293.7,349.2,440],56:[246.9,329.6,392]
 }
+// Shahe Sunset Warm City-Pop / Funk BGM (Fmaj7 -> G7 -> Em7 -> Am9)
+const sunsetLead=[
+ 698,0,880,1046, 988,0,880,784, 784,0,659,587, 659,0,523,0,
+ 659,0,784,880, 1046,0,988,880, 784,880,988,880, 784,0,659,0,
+ 880,0,1046,1175, 1046,0,880,784, 659,0,784,880, 784,0,659,0,
+ 698,784,880,1046, 988,880,784,659, 880,0,784,659, 698,0,659,0
+]
+const sunsetBass=[
+ 175,175,262,175, 196,196,294,196, 165,165,247,165, 220,220,165,220,
+ 147,147,220,147, 196,196,294,196, 131,165,196,247, 262,196,165,147,
+ 175,175,262,175, 196,196,294,196, 165,165,247,165, 220,196,175,165,
+ 147,147,220,147, 196,196,294,196, 220,196,175,165, 196,196,165,175
+]
+const sunsetChords={
+ 0:[349.2,440,523.3,659.3],8:[392,493.9,587.3,698.5],16:[329.6,392,493.9,587.3],24:[220,261.6,329.6,392],
+ 32:[293.7,349.2,440,523.3],40:[392,493.9,587.3,698.5],48:[261.6,329.6,392,493.9],56:[293.7,392,440,523.3]
+}
 
 function syncBgmFilter(){
- if(bgmFilter&&ctx)bgmFilter.frequency.setTargetAtTime(bgmFast?4000:(bgmNight?2200:2600),ctx.currentTime,.12)
+ if(bgmFilter&&ctx)bgmFilter.frequency.setTargetAtTime(bgmFast?4000:(bgmNight?2200:bgmSunset?2900:2600),ctx.currentTime,.12)
 }
 
 function playFinalLapCue(){
@@ -100,15 +161,16 @@ function playFinalLapCue(){
 }
 
 function bgmTick(){
- if(!bgmRunning||!ctx||!on){bgmTimer=null;return}
+ if(!bgmRunning||!ctx||!on||!bgmEnabled){bgmTimer=null;return}
  const now=ctx.currentTime,shift=bgmFast?1.0595:1
  const step=bgmStep%64
- const lead=(bgmNight?nightLead:leadNotes)[step],bass=(bgmNight?nightBass:bassNotes)[step]
- const chord=(bgmNight?nightChords:dayChords)[step]
- const stepDur=bgmFast?.112:(bgmNight?.124:.132)
- if(chord)for(const f of chord)tone(f*shift,now,stepDur*2.4,'triangle',.045,0,bgmGain)
+ const lead=(bgmNight?nightLead:bgmSunset?sunsetLead:leadNotes)[step]
+ const bass=(bgmNight?nightBass:bgmSunset?sunsetBass:bassNotes)[step]
+ const chord=(bgmNight?nightChords:bgmSunset?sunsetChords:dayChords)[step]
+ const stepDur=bgmFast?.112:(bgmNight?.124:bgmSunset?.136:.132)
+ if(chord)for(const f of chord)tone(f*shift,now,stepDur*2.4,bgmSunset?'sine':'triangle',bgmSunset?.052:.045,0,bgmGain)
  if(lead){
-  tone(lead*shift,now,stepDur*.86,bgmNight?'sawtooth':'square',bgmNight?.11:.13,0,bgmGain)
+  tone(lead*shift,now,stepDur*.86,bgmNight?'sawtooth':bgmSunset?'triangle':'square',bgmNight?.11:bgmSunset?.15:.13,0,bgmGain)
   if(bgmFast&&step%4===2)tone(lead*shift*2,now,stepDur*.48,'triangle',.055,0,bgmGain)
  }
  if(bass)tone(bass*shift,now,stepDur*.80,bgmNight?'sawtooth':'triangle',bgmNight?.20:.25,0,bgmGain)
@@ -121,15 +183,15 @@ function bgmTick(){
  bgmTimer=setTimeout(bgmTick,Math.round(stepDur*1000))
 }
 
-export function bgm(active,finalLap=false,night=false){
+export function bgm(active,finalLap=false,night=false,sunset=false){
  if(!active){
-  bgmRunning=false;bgmFast=false
+  bgmRunning=false;bgmFast=false;bgmSunset=false
   if(bgmTimer){clearTimeout(bgmTimer);bgmTimer=null}
   rampGain(bgmGain,.0001,.12)
   return
  }
  const wasFast=bgmFast
- bgmFast=!!finalLap;bgmNight=!!night
+ bgmFast=!!finalLap;bgmNight=!!night;bgmSunset=!!sunset&&!night
  if(!ctx)activate()
  syncBgmFilter()
  if(bgmRunning){
@@ -137,13 +199,13 @@ export function bgm(active,finalLap=false,night=false){
   return
  }
  bgmRunning=true;bgmStep=0
- rampGain(bgmGain,.22,.14)
+ if(bgmEnabled)rampGain(bgmGain,.22,.14)
  if(bgmFast&&on)playFinalLapCue()
- if(on)bgmTick()
+ if(on&&bgmEnabled)bgmTick()
 }
 
 export function getBgmState(){
- return {running:bgmRunning,fast:bgmFast,night:bgmNight,step:bgmStep,menuRunning,on,filterHz:bgmFilter?bgmFilter.frequency.value:0}
+ return {running:bgmRunning,fast:bgmFast,night:bgmNight,sunset:bgmSunset,step:bgmStep,menuRunning,on,bgmOn:bgmEnabled,filterHz:bgmFilter?bgmFilter.frequency.value:0}
 }
 
 // Dual-track Acid-Jazz & Midnight Lo-Fi Menu BGM:
@@ -191,7 +253,7 @@ function epChord(freqs,t,dur,vol){
 }
 
 function menuBgmTick(){
- if(!menuRunning||!ctx||!on){menuTimer=null;return}
+ if(!menuRunning||!ctx||!on||!bgmEnabled){menuTimer=null;return}
  const now=ctx.currentTime,step=menuStep%32
  const stepDur=menuNight?.305:.265
  const chord=(menuNight?menuNightChords:menuDayChords)[step]
@@ -223,10 +285,10 @@ export function menuBgm(active,night=false){
  }
  menuNight=!!night
  if(!ctx)activate()
- rampGain(menuGain,.16,.22)
+ if(bgmEnabled)rampGain(menuGain,.16,.22)
  if(menuRunning)return
  menuRunning=true;menuStep=0
- if(on)menuBgmTick()
+ if(on&&bgmEnabled)menuBgmTick()
 }
 
 const CUE_SFX={
@@ -247,7 +309,14 @@ const CUE_SFX={
  ult1:[[220,0,.42,'sawtooth',.24,660],[227,.05,.42,'sawtooth',.24,680],[440,.16,.36,'triangle',.28,880]],
  ult2:[[980,0,.14,'sine',.28,420],[659,.11,.15,'triangle',.26,1318],[1046,.21,.22,'sine',.28,1568]],
  ult4_beat:[[659,0,.12,'triangle',.26,880],[988,.08,.18,'sine',.28,1318]],
- bump:[[115,0,.075,'sine',.18,62]]
+ bump:[[115,0,.075,'sine',.18,62]],
+ land:[[92,0,.11,'sine',.22,44],[180,.01,.06,'triangle',.10,72]],
+ horn:[[440,0,.14,'sawtooth',.16,440],[554,0,.14,'sawtooth',.14,554]],
+ medal:[[659,0,.10,'triangle',.22,659],[880,.07,.12,'triangle',.24,880],[1046,.14,.16,'sine',.25,1046],[1318,.22,.28,'sine',.26,1330]],
+ kobeWave:[[165,0,.22,'sawtooth',.26,82],[523,.03,.18,'triangle',.22,784]],
+ jiaziBell:[[196,0,.95,'sine',.30,194],[392,0,.72,'triangle',.16,390],[588,.02,.52,'sine',.10,584],[784,.04,.35,'sine',.07,780]],
+ coin:[[1046,0,.06,'sine',.20,1174],[1568,.045,.12,'triangle',.22,1620]],
+ meow:[[780,0,.11,'triangle',.20,1040],[1020,.08,.16,'sine',.22,680]]
 }
 
 export function sound(key){

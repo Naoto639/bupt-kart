@@ -3,6 +3,10 @@ const svg = body => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" str
 export const UI_ICONS = {
   soundOn: svg('<polygon points="4 9 8 9 13 4 13 20 8 15 4 15" fill="currentColor" stroke="none"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19.2 5.5a9 9 0 0 1 0 13"/>'),
   soundOff: svg('<polygon points="4 9 8 9 13 4 13 20 8 15 4 15" fill="currentColor" stroke="none"/><path d="M16 9l6 6M22 9l-6 6"/>'),
+  musicOn: svg('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
+  musicOff: svg('<path d="M9 18V5l12-2v9M3 3l18 18"/><circle cx="6" cy="18" r="3"/>'),
+  cup: svg('<path d="M8 21h8M12 17v4M6 4h12v5a6 6 0 0 1-12 0V4Z"/><path d="M6 6H3v2a3 3 0 0 0 3 3M18 6h3v2a3 3 0 0 1-3 3"/>'),
+  medal: svg('<circle cx="12" cy="14" r="6"/><path d="M9 3l3 5 3-5M7 3h10"/>'),
   fullscreen: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   pause: svg('<rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/>'),
   help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2-2.5 3.6"/><circle cx="12" cy="17.2" r="1" fill="currentColor" stroke="none"/>'),

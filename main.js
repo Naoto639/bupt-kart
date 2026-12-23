@@ -4,10 +4,12 @@ import { racetrack } from './track'
 import { kart } from './kart'
 import { vehicle } from './bike'
 import { race, fmt, items, itemMeta, driverMeta, vehicleMeta, DRIFT_TIERS } from './race'
-import { activate, mute, sound, motor, bgm, menuBgm } from './audio'
+import { activate, mute, toggleBgm, isBgmOn, sound, motor, driftAudio, bgm, menuBgm } from './audio'
 import { UI_ICONS, ITEM_ICON_KEYS, cleanLabel, stripNoticeEmoji, campusCode, formatRank, computeLiveDelta, formatLapDelta, buildBaseMap, drawMinimap } from './ui-assets'
 import { MENU_STAGES, createMenuCamera, applyCountdownSweep, updatePodiumCam } from './menu-cam'
 import { createMenuFx } from './menu-fx'
+import { DIFFICULTIES, createCupSession, getMedalTargets, evaluateMedal, buildBenchmarkGhost, loadRecord, saveRecord, loadSavedGhost, saveGhostRun } from './progression'
+import { ACHIEVEMENTS, loadUnlocked, unlockAchievement, hasSeenTip, markTipSeen, renderShareCardCanvas } from './achievements'
 
 const $ = id => document.getElementById(id)
 const show = (id, on) => $(id).classList.toggle('off', !on)
@@ -37,21 +39,22 @@ const WATERMARKS = {
   archives: ['ARCHIVES', 'SKILLS & ITEMS DATA']
 }
 
-let mode = 0, gameMode = 0, hazardsOn = true, who = 0, index = 0
+let mode = 0, gameMode = 0, hazardsOn = true, difficulty = 1, cup = null, who = 0, index = 0
 let state = 'menu', menuStage = 'hub', archiveOrigin = 'hub', archiveTab = 0, hubFocus = 0
 let runs, world, c, courseArt, track, view = 0, now = 1, last = performance.now()
 let keys = {}, messageTime = 0, best = 0, ratio = 1
 let fx = $('fx').getContext('2d'), envs = [], titles = [], text = '', portrait = false
 let avatarUrls = [], forceWave = null, finishTimer = 0, confetti = []
-let autoGas = coarseQuery.matches
+let autoGas = coarseQuery.matches, gpPrev = { item: false, ult: false, view: false, pause: false, horn: false }, gpRear = false
 let selectedAt = 0, prevUltActive = false, ultRibbonTimer = 0
-let userGestured = false, endElapsed = 0, deltaTimer = 0, prevLapCount = 0
+let userGestured = false, endElapsed = 0, deltaTimer = 0, prevLapCount = 0, lastSharePayload = null
 let lastMenuCamState = { stage: 'hub', pos: [0, 0, 0], look: [0, 0, 0], fov: 49 }
 
 const drivers = driverMeta.map(d => d.id)
 const vehicleBtns = [...$('vehicles').children]
 const modeBtns = [...$('modes').children]
 const hazardBtns = [...$('hazardsToggle').children]
+const diffBtns = [...$('difficulty').children]
 const hubBtns = [...document.querySelectorAll('#st-hub .hub-item')]
 const arcTabBtns = [...$('arcTabs').children]
 const dockSegBtns = [...document.querySelectorAll('#loadoutDock .dock-seg')]
@@ -67,10 +70,8 @@ $('rpmSegs').innerHTML = '<i></i>'.repeat(10)
 const rpmNodes = [...$('rpmSegs').children]
 
 const playUi = key => { activate(); sound(key) }
-const recordKey = () => 'bupt_kart_v2_' + index + '_m' + gameMode
-const ghostKey = () => 'bupt_kart_ghost_v1_' + index
-const loadGhost = () => { try { return JSON.parse(localStorage.getItem(ghostKey()) || 'null') } catch { return null } }
-const saveGhost = rec => { try { localStorage.setItem(ghostKey(), JSON.stringify({ id: who, mode, pts: rec })) } catch {} }
+const loadGhost = () => loadSavedGhost(index, mode)
+const saveGhost = rec => saveGhostRun(index, mode, who, rec)
 
 function resize() {
   const w = innerWidth, h = innerHeight
@@ -104,10 +105,14 @@ function avatar(id) {
 }
 
 function getRecord() {
-  try { best = Number(localStorage.getItem(recordKey())) || 0 } catch { best = 0 }
-  const hasGhost = gameMode && !!loadGhost()
-  const modeTag = gameMode ? (hasGhost ? '单人计时赛（幽灵车就绪）' : '单人计时赛') : '6 车竞速赛'
-  $('record').textContent = c.laps + ' 圈 / ' + (best ? '最佳 ' + fmt(best) + (hasGhost ? ' / 幽灵车就绪' : '') : modeTag)
+  const recMode = gameMode === 2 ? 0 : gameMode
+  best = loadRecord(index, recMode, mode)
+  const targets = getMedalTargets(c, mode)
+  const med = best ? evaluateMedal(best, targets) : null
+  const hasGhost = gameMode === 1 && !!loadGhost()
+  const modeTag = gameMode === 2 ? '4 站双校区杯赛' : gameMode === 1 ? (hasGhost ? '单人计时赛（个人幽灵就绪）' : '单人计时赛（基准幽灵就绪）') : '6 车竞速赛'
+  const medalTxt = med && med.tier !== 'none' ? ` [${med.label.split(' ')[0]}]` : ''
+  $('record').textContent = c.laps + ' 圈 / ' + (best ? '最佳 ' + fmt(best) + medalTxt : modeTag) + ' / 金牌 ' + fmt(targets.gold)
 }
 
 function triggerWipe() {
@@ -155,9 +160,11 @@ function syncHubFocus() {
 function syncMenuSummary() {
   const d = driverMeta[who], v = vehicleMeta[mode]
   const cleanName = cleanLabel(c.name), cleanTitle = cleanLabel(c.title)
+  const modeShort = gameMode === 2 ? '4站杯赛' : gameMode === 1 ? '计时赛' : '竞速赛'
+  const diffShort = DIFFICULTIES[difficulty]?.name || '校队'
   $('hubDriverMeta').textContent = d.num + ' ' + d.name
   $('hubVehMeta').textContent = v.name
-  $('hubTrackMeta').textContent = cleanName + ' / ' + (gameMode ? '计时赛' : '竞速赛')
+  $('hubTrackMeta').textContent = cleanName + ' / ' + modeShort + ' / ' + diffShort
   $('dockDriver').textContent = d.name + ' ' + d.num
   $('dockVeh').textContent = v.name
   $('dockTrack').textContent = cleanName
@@ -177,13 +184,22 @@ function renderArchives(tab = 0) {
     body.innerHTML = '<div class="arc-grid">' + itemMeta.map((it, i) =>
       `<div class="card"><div class="ic" style="background:${it.color}">${UI_ICONS[ITEM_ICON_KEYS[i + 1]]}</div><div><h3>${it.name} <span class="tag">${it.tag}</span></h3><p>${it.desc}</p></div></div>`
     ).join('') + '</div>'
-  } else {
+  } else if (tab === 2) {
     body.innerHTML =
       `<div class="arc-grid two">` +
-      `<div class="card"><div class="ic" style="background:#0f4be6">${UI_ICONS.bus}</div><div><h3>校园机关与近道</h3><p><b>赛前可自由开关【机关开 / 机关关】</b>：开启后，快递无人车会变道巡航（可跳过、清除或开大撞飞）；紧跟蓝色北邮校车车尾可触发强力尾流加速。<br><b>隐藏近道</b>：每条赛道各藏 1 处草坪近道（加速或兔跳切入不减速）和 1 处内弯飞跃跳台。</p></div></div>` +
-      `<div class="card"><div class="ic" style="background:#0a6ec2">${UI_ICONS.flag}</div><div><h3>漂移、起步与幽灵车</h3><p>过弯按住 <b>空格</b> 漂移可蓄出青、橙、紫三段涡轮加速；倒计时 <b>2 到 1</b> 踩油门触发<b>完美起步</b>。<br>吃到道具箱会自动摇奖（再按 <b>E</b> 提前停盘）；<b>单人计时赛</b>破纪录会自动保存幽灵车陪跑。</p></div></div>` +
+      `<div class="card"><div class="ic" style="background:#0f4be6">${UI_ICONS.bus}</div><div><h3>校园机关、邮猫与近道</h3><p><b>赛前可自由开关【机关开 / 机关关】</b>：快递无人车会变道巡航；紧跟蓝色北邮校车可触发 1.6x 巨型尾流；文明礼让过街<b>北邮邮猫</b>可获撸猫好运与大招充能。<br><b>隐藏近道与金银杏币</b>：每条赛道含 1 处草坪近道、1 处内弯跳台，沿弯心收集 8 枚金银杏币最高提升 +8% 极速。</p></div></div>` +
+      `<div class="card"><div class="ic" style="background:#0a6ec2">${UI_ICONS.flag}</div><div><h3>漂移、尾挂防御与手柄</h3><p>过弯按住 <b>空格</b> 漂移蓄出青/橙/紫三段涡轮；倒计时 <b>2 到 1</b> 踩油门触发完美起步；持有银杏落叶堆时自动<b>车尾挂载抵挡一次 404 信号弹</b>。<br>按住 <b>B / R</b> 回头观察后方车流；支持桌面 <b>Gamepad 手柄</b> 与 4 站双校区积分杯。</p></div></div>` +
       `</div>` +
-      `<div class="arc-keys"><b>W / ↑</b> 加速 &nbsp; <b>S / ↓</b> 刹车 &nbsp; <b>A D / ← →</b> 转向 &nbsp; <b>空格</b> 漂移（单车直道轻点为兔跳） &nbsp; <b>E</b> 道具 &nbsp; <b>Q / F</b> 大招 &nbsp; <b>C</b> 视角 &nbsp; <b>M</b> 静音 &nbsp; <b>Esc</b> 暂停或返回</div>`
+      `<div class="arc-keys"><b>W / ↑</b> 加速 &nbsp; <b>S / ↓</b> 刹车 &nbsp; <b>A D / ← →</b> 转向 &nbsp; <b>空格</b> 漂移（单车兔跳） &nbsp; <b>E</b> 道具 &nbsp; <b>Q / F</b> 大招 &nbsp; <b>B / R</b> 向后看 &nbsp; <b>H</b> 鸣笛/车铃 &nbsp; <b>C</b> 视角 &nbsp; <b>M/N</b> 静音/配乐 &nbsp; <b>Esc</b> 暂停</div>`
+  } else {
+    const unlocked = loadUnlocked()
+    const pct = Math.round((unlocked.size / ACHIEVEMENTS.length) * 100)
+    body.innerHTML =
+      `<div class="ach-summary"><span>北邮车手生涯解锁：<b>${unlocked.size} / ${ACHIEVEMENTS.length}</b></span><div class="ach-bar"><i style="width:${pct}%"></i></div><span>${pct}%</span></div>` +
+      '<div class="arc-grid">' + ACHIEVEMENTS.map(a => {
+        const ok = unlocked.has(a.id)
+        return `<div class="card ${ok ? 'ach-unlocked' : 'ach-locked'}"><div class="ic" style="background:${ok ? '#d99a08' : '#183468'}">${ok ? UI_ICONS.medal : UI_ICONS.flag}</div><div><h3>${a.name} <span class="tag">${ok ? '已解锁' : a.tag}</span></h3><p>${a.desc}</p></div></div>`
+      }).join('') + '</div>'
   }
 }
 
@@ -260,6 +276,7 @@ function choose(i, silent = false) {
   vehicleBtns.forEach((btn, j) => btn.classList.toggle('sel', mode === j))
   modeBtns.forEach((btn, j) => btn.classList.toggle('sel', gameMode === j))
   hazardBtns.forEach((btn, j) => btn.classList.toggle('sel', (j === 0) === hazardsOn))
+  diffBtns.forEach((btn, j) => btn.classList.toggle('sel', difficulty === j))
 
   const d = driverMeta[i], vm = vehicleMeta[mode]
   $('skillName').textContent = '《' + d.skill + '》'
@@ -286,28 +303,45 @@ const raceNotify = str => {
   const clean = stripNoticeEmoji(str)
   if (clean) notify(clean)
 }
+const awardAch = id => {
+  const got = unlockAchievement(id)
+  if (got && location.hash !== '#qa') {
+    notify('成就解锁：' + got.name)
+    sound('medal')
+  }
+}
+const maybeTip = (tipId, msg) => {
+  if (location.hash === '#qa' || hasSeenTip(tipId) || messageTime > 0.2) return
+  markTipSeen(tipId)
+  notify(msg)
+}
 
 function chase(dt) {
   const k = runs.me
+  const lookBack = !!(keys.KeyB || keys.KeyR || gpRear)
   const behind = [5.7, 8.8, 3.15][view], height = [3.10, 5.42, 0.72][view]
-  let a = c.at(k.s - behind, k.d * 0.88), target = c.at(k.s + 5 + k.v * 0.094, k.d * 0.77)
-  for (const other of runs.cars) {
-    if (other.i) {
-      const gap = wrap(k.s - other.s, c.length)
-      if (gap < behind + 1.45 && gap > 1.22 && abs(other.d - k.d) < (view === 2 ? 4.2 : 3.2)) other.model.root.visible = false
+  let a = lookBack ? c.at(k.s + 5.6, k.d * 0.88) : c.at(k.s - behind, k.d * 0.88)
+  let target = lookBack ? c.at(k.s - 12, k.d * 0.74) : c.at(k.s + 5 + k.v * 0.094, k.d * 0.77)
+  if (!lookBack) {
+    for (const other of runs.cars) {
+      if (other.i) {
+        const gap = wrap(k.s - other.s, c.length)
+        if (gap < behind + 1.45 && gap > 1.22 && abs(other.d - k.d) < (view === 2 ? 4.2 : 3.2)) other.model.root.visible = false
+      }
+    }
+    if (view === 2) {
+      a = c.at(k.s - behind, k.d - 1.7)
+      target = c.at(k.s + 3.6, k.d - 0.88)
     }
   }
-  if (view === 2) {
-    a = c.at(k.s - behind, k.d - 1.7)
-    target = c.at(k.s + 3.6, k.d - 0.88)
-  }
-  const f = portrait ? 76 : ([60, 55, 69][view] + k.v * 0.155 + (k.boost || k.ult > 0 ? 6.5 : 0))
+  const imp = runs.getCameraImpulse ? runs.getCameraImpulse() : { x: 0, y: 0, roll: 0, fov: 0 }
+  const f = portrait ? 76 : ([60, 55, 69][view] + k.v * 0.155 + (k.boost || k.ult > 0 ? 6.5 : 0) + imp.fov)
   cam.fov = mix(cam.fov, f, min(1, dt * 6))
   cam.updateProjectionMatrix()
   const rise = mode && view !== 2 ? 0.47 : 0
-  cam.position.set(a.x, height + rise + k.road.shake * (view === 2 ? 1 : 0.68) + Math.max(0, k.model.p.position.y) * 0.42, a.z)
-  cam.lookAt(target.x, rise + (view === 2 ? 0.84 : 0.97) + Math.max(0, k.model.p.position.y) * 0.22, target.z)
-  cam.rotateZ(-k.turn * 0.028 + k.model.p.rotation.z * 0.059 + k.road.roll * 0.14)
+  cam.position.set(a.x + imp.x, a.y + height + rise + k.road.shake * (view === 2 ? 1 : 0.68) + Math.max(0, k.model.p.position.y) * 0.42 + imp.y, a.z)
+  cam.lookAt(target.x, target.y + rise + (view === 2 ? 0.84 : 0.97) + Math.max(0, k.model.p.position.y) * 0.22, target.z)
+  cam.rotateZ(-k.turn * 0.028 + k.model.p.rotation.z * 0.059 + k.road.roll * 0.14 + imp.roll)
 }
 
 function updateHudTelemetry(k, dt) {
@@ -332,6 +366,11 @@ function updateHudTelemetry(k, dt) {
 
   if (runs.lapTimes.length > prevLapCount) {
     prevLapCount = runs.lapTimes.length
+    if (prevLapCount === c.laps - 1 && c.campus === 1 && !runs.ended) {
+      courseArt.ringJiaziBell?.()
+      sound('jiaziBell')
+      notify('甲子钟鸣响！最后一圈全力冲刺！')
+    }
     if (prevLapCount >= 2 && !runs.ended) {
       const ld = formatLapDelta(runs.lapTimes)
       if (ld) notify((prevLapCount === c.laps - 1 ? '最后一圈' : ('第 ' + (prevLapCount + 1) + ' 圈')) + ' / 较上圈 ' + ld)
@@ -340,6 +379,7 @@ function updateHudTelemetry(k, dt) {
 
   const kmh = Math.round(k.v * 3.6)
   $('km').textContent = kmh
+  $('coinHud').textContent = k.coins > 0 ? `+${k.coins}%` : ''
   const litRpm = clamp(Math.round(kmh / 14.5), 0, 10)
   for (let i = 0; i < 10; i++) {
     rpmNodes[i].classList.toggle('on', i < litRpm && i < 8)
@@ -403,7 +443,14 @@ function updateHudTelemetry(k, dt) {
 
   const ca = runs.cornerAhead, showCorner = runs.count <= 0 && k.v > 12 && abs(ca) > 0.021
   show('cornerWarn', showCorner)
-  if (showCorner) $('cornerWarn').textContent = ca < 0 ? (abs(ca) > 0.034 ? '❮❮ 急左弯' : '❮ 左弯') : (abs(ca) > 0.034 ? '急右弯 ❯❯' : '右弯 ❯')
+  if (showCorner) {
+    $('cornerWarn').textContent = ca < 0 ? (abs(ca) > 0.034 ? '❮❮ 急左弯' : '❮ 左弯') : (abs(ca) > 0.034 ? '急右弯 ❯❯' : '右弯 ❯')
+    if (runs.elapsed > 4) maybeTip('drift', '小贴士：入弯长按空格漂移，松开触发三段涡轮加速')
+  }
+  if (runs.count <= 0 && runs.elapsed > 6) {
+    if (runs.nearBus) maybeTip('bus', '小贴士：紧跟蓝色北邮校车车尾可蹭 1.6x 巨型尾流')
+    else if (k.item === 4) maybeTip('tailLeaf', '小贴士：银杏叶挂在车尾能自动挡下一次 404 信号弹')
+  }
   const warnBlue = runs.incomingBlue, warnRed = runs.incomingShot
   show('missileWarn', warnBlue || warnRed)
   if (warnBlue || warnRed) $('missileWarn').textContent = warnBlue ? '导员锁定 [E]/跳' : '404 来袭 [E]'
@@ -455,11 +502,12 @@ function hud(dt = 0.016) {
   updateHudTelemetry(k, dt)
   mini('map', true)
   motor(k.v, k.boost || k.ult > 0 || k.bullet > 0, mode)
-  if (runs.count <= 0 && state === 'race') bgm(true, runs.finalLap, c.night)
+  driftAudio(runs.count <= 0 && k.driftDir && !k.jump ? clamp(k.drift / 1.8, 0.25, 1) : 0, k.driftTier)
+  if (runs.count <= 0 && state === 'race') bgm(true, runs.finalLap, c.night, c.campus === 1 && !c.night)
   updateRaceFx(k)
 }
 
-function start() {
+function start(continueCup = false) {
   activate()
   userGestured = true
   keys = {}
@@ -468,17 +516,27 @@ function start() {
   resetRunUi()
   menuBgm(false)
   bgm(false)
-  if (runs) world.remove(runs.p)
+  driftAudio(0, 0)
+  if (runs) { world.remove(runs.p); runs = null }
+  if (gameMode === 2) {
+    if (!continueCup || !cup || cup.finished) cup = createCupSession(who, mode, difficulty)
+    load(cup.trackIndex)
+  } else {
+    cup = null
+  }
   titles.forEach(b => (b.root.visible = false))
-  runs = race(world, c, track, who, raceNotify, sound, mode, gameMode, gameMode === 1 ? loadGhost() : null, hazardsOn)
+  const ghostToUse = gameMode === 1 ? (loadGhost() || buildBenchmarkGhost(c, mode, who)) : null
+  runs = race(world, c, track, who, raceNotify, sound, mode, gameMode, ghostToUse, hazardsOn, difficulty, awardAch)
   runs.place(now, 0.016)
   state = 'race'
   archiveOrigin = 'hub'
   messageTime = 0
   text = ''
   $('notice').textContent = ''
+  const diffCode = DIFFICULTIES[difficulty]?.code || '100CC'
+  const kickerMode = gameMode === 2 && cup ? `CUP ${cup.stage + 1}/${cup.totalStages} // ${diffCode}` : gameMode === 1 ? 'TIME TRIAL' : `6-RACER GP // ${diffCode}`
   $('gridIntro').innerHTML =
-    `<div class="gi-kicker">${campusCode(c)} // ${gameMode ? 'TIME TRIAL' : '6-RACER GP'}</div>` +
+    `<div class="gi-kicker">${campusCode(c)} // ${kickerMode}</div>` +
     `<div class="gi-name">${cleanLabel(c.name)}</div>` +
     `<div class="gi-meta">${cleanLabel(c.title)} / ${c.laps} 圈</div>`
   cam.fov = 60
@@ -492,6 +550,8 @@ function start() {
 
 function home() {
   bgm(false)
+  driftAudio(0, 0)
+  cup = null
   resetRunUi()
   if (runs) { world.remove(runs.p); runs = null }
   closeDialog()
@@ -562,6 +622,7 @@ function pause() {
     if (runs && runs.count <= 0) bgm(true, runs.finalLap, c.night)
   } else if (state === 'race') {
     bgm(false)
+    driftAudio(0, 0)
     state = 'pause'
     keys = {}
     clearTouchInput()
@@ -578,7 +639,7 @@ function pause() {
 }
 
 function beginCelebration() {
-  bgm(false); motor(0)
+  bgm(false); motor(0); driftAudio(0, 0)
   state = 'celebrate'
   finishTimer = location.hash === '#qa' ? 0.32 : 1.65
   show('cornerWarn', false); show('missileWarn', false)
@@ -596,19 +657,24 @@ function result() {
   state = 'end'
   endElapsed = 0
   show('hud', false); show('pause', false); show('gridIntro', false)
+  const recMode = gameMode === 2 ? 0 : gameMode
   const record = !best || runs.elapsed < best
   if (record) {
-    try { localStorage.setItem(recordKey(), runs.elapsed) } catch {}
+    saveRecord(index, recMode, mode, runs.elapsed)
+    best = runs.elapsed
     if (gameMode === 1 && runs.ghostRec.length > 4) saveGhost(runs.ghostRec)
   }
-  const modeLabel = gameMode ? '单人计时赛' : '6 车竞速赛'
-  const won = gameMode ? record : runs.me.rank === 1
-  const heading = gameMode ? (record ? '计时赛新纪录' : '计时完赛') : (runs.me.rank === 1 ? '全场冠军' : '第 ' + runs.me.rank + ' 名')
+  const targets = getMedalTargets(c, mode)
+  const med = evaluateMedal(runs.elapsed, targets)
+  if (med.tier === 'gold' || med.tier === 'silver') sound('medal')
+  awardAch('first_finish')
+  if (runs.me.wallHits === 0) awardAch('zero_wall')
+  if (med.tier === 'gold') awardAch('gold_medal')
+  const medalBadge = med.tier !== 'none' ? `<span class="medal-pill ${med.tier}">${med.label}</span>` : ''
+  const nextGoalTxt = med.nextGap > 0 ? `（距${med.nextLabel}差 ${med.nextGap.toFixed(2)}s）` : ''
+  const diffLabel = DIFFICULTIES[difficulty]?.name || '校队'
   const board = runs.standings(), t0 = board[0].time
-  const rowsHtml = board.map((r, idx) => {
-    const d = driverMeta[r.id], tm = r.rank === 1 ? fmt(r.time) : ('+' + (r.time - t0).toFixed(2) + 's')
-    return `<div class="row${r.me ? ' meRow' : ''}" style="animation-delay:${location.hash === '#qa' ? 0 : idx * 24}ms"><span class="rk">#${r.rank}</span><img src="${avatarUrls[r.id]}" alt="${d.name}"><span class="nm">${d.name} <small style="opacity:.75">${d.num}</small></span><span class="tm">${tm}</span></div>`
-  }).join('')
+  if (!runs.timeTrial && runs.arrangePodium) runs.arrangePodium(board)
   const lapsHtml = '<div class="lapsLine">' + runs.lapTimes.map((t, i) => '<span>LAP ' + (i + 1) + ' ' + fmt(t) + '</span>').join('') + '</div>'
   const st = runs.stats || { maxKmh: 0, driftBoosts: 0, ultCount: 0 }
   const statsHtml =
@@ -617,17 +683,86 @@ function result() {
     `<div class="t-chip"><small>漂移涡轮</small><b>${st.driftBoosts} 次</b></div>` +
     `<div class="t-chip"><small>大招释放</small><b>${st.ultCount} 次</b></div></div>`
   $('modal').classList.add('result-split')
+
+  const downloadShareCard = () => {
+    if (!lastSharePayload) return
+    const img = $(drivers[who])?.querySelector('img')
+    const cv = renderShareCardCanvas({ ...lastSharePayload, avatarImg: img })
+    const a = document.createElement('a')
+    a.download = `北邮飞车-${cleanLabel(c.name)}-战绩卡.png`
+    a.href = cv.toDataURL('image/png')
+    a.click()
+    sound('uiConfirm')
+  }
+
+  if (gameMode === 2 && cup) {
+    const cupBoard = cup.recordStage(index, board)
+    const finishedCup = cup.finished
+    const meCup = cupBoard.find(r => r.me)
+    const stageNum = cup.stage
+    if (finishedCup && meCup?.rank === 1) { sound('medal'); awardAch('cup_champ') }
+    const rowsHtml = cupBoard.map((r, idx) => {
+      const d = driverMeta[r.id]
+      const stRow = board.find(b => b.id === r.id)
+      const stDelta = stRow ? (stRow.rank === 1 ? fmt(stRow.time) : '+' + (stRow.time - t0).toFixed(2) + 's') : ''
+      return `<div class="row${r.me ? ' meRow' : ''}" style="animation-delay:${location.hash === '#qa' ? 0 : idx * 24}ms"><span class="rk">#${r.rank}</span><img src="${avatarUrls[r.id]}" alt="${d.name}"><span class="nm">${d.name} <small style="opacity:.75">${d.num}</small></span><span class="tm">${stDelta}<span class="cup-pts">${r.pts} 分</span></span></div>`
+    }).join('')
+    const heading = finishedCup
+      ? (meCup?.rank === 1 ? '北邮双校区杯总冠军' : `杯赛总榜第 ${meCup?.rank || 1} 名`)
+      : `杯赛第 ${stageNum}/${cup.totalStages} 站：第 ${runs.me.rank} 名`
+    const nextTrackName = !finishedCup ? cleanLabel(courseDefs[cup.trackIndex].name) : ''
+    lastSharePayload = {
+      trackName: cleanLabel(c.name), trackTitle: cleanLabel(c.title), modeLabel: '4 站双校区杯',
+      vehName: vehicleMeta[mode].name, diffLabel, driverName: driverMeta[who].name, driverNum: driverMeta[who].num,
+      heading, timeText: fmt(runs.elapsed), medalLabel: med.tier !== 'none' ? med.label : '',
+      maxKmh: st.maxKmh, driftBoosts: st.driftBoosts, ultCount: st.ultCount, coins: runs.me.coins || 0,
+      lapTexts: runs.lapTimes.map((t, i) => `L${i + 1} ${fmt(t)}`),
+      boardRows: cupBoard.map(r => ({ rank: r.rank, name: driverMeta[r.id].name, right: `${r.pts} 分`, me: r.me }))
+    }
+    dialog({
+      title: heading,
+      watermark: finishedCup ? 'CHAMPION' : `STAGE ${stageNum}`,
+      icon: (finishedCup ? meCup?.rank === 1 : runs.me.rank === 1) ? UI_ICONS.cup : UI_ICONS.flag,
+      stamp: finishedCup ? `TOTAL ${meCup?.pts || 0} PTS` : `STAGE ${stageNum}/${cup.totalStages}`,
+      body:
+        `<p>${cleanLabel(c.name)} (${vehicleMeta[mode].name} / ${diffLabel}) / 本站用时 <b>${fmt(runs.elapsed)}</b>${medalBadge}</p>` +
+        `<p>当前总积分 <b>${meCup?.pts || 0} 分</b>（总榜第 ${meCup?.rank || 1} 名）${nextGoalTxt}</p>` +
+        statsHtml + lapsHtml + `<div class="board">${rowsHtml}</div>`,
+      buttons: finishedCup
+        ? [['再战双校区杯', () => start(false)], ['保存战绩分享卡', downloadShareCard], ['返回主菜单', home]]
+        : [[`下一站：${nextTrackName}`, () => start(true)], ['保存战绩分享卡', downloadShareCard], ['退出杯赛', home]],
+      wide: true
+    })
+    return
+  }
+
+  const modeLabel = gameMode === 1 ? '单人计时赛' : '6 车竞速赛'
+  const won = gameMode === 1 ? (record || med.tier === 'gold') : runs.me.rank === 1
+  const heading = gameMode === 1 ? (record ? '计时赛新纪录' : '计时完赛') : (runs.me.rank === 1 ? '全场冠军' : '第 ' + runs.me.rank + ' 名')
+  const rowsHtml = board.map((r, idx) => {
+    const d = driverMeta[r.id], tm = r.rank === 1 ? fmt(r.time) : ('+' + (r.time - t0).toFixed(2) + 's')
+    return `<div class="row${r.me ? ' meRow' : ''}" style="animation-delay:${location.hash === '#qa' ? 0 : idx * 24}ms"><span class="rk">#${r.rank}</span><img src="${avatarUrls[r.id]}" alt="${d.name}"><span class="nm">${d.name} <small style="opacity:.75">${d.num}</small></span><span class="tm">${tm}</span></div>`
+  }).join('')
+  lastSharePayload = {
+    trackName: cleanLabel(c.name), trackTitle: cleanLabel(c.title), modeLabel,
+    vehName: vehicleMeta[mode].name, diffLabel: gameMode === 0 ? diffLabel : '',
+    driverName: driverMeta[who].name, driverNum: driverMeta[who].num,
+    heading, timeText: fmt(runs.elapsed), medalLabel: med.tier !== 'none' ? med.label : '',
+    maxKmh: st.maxKmh, driftBoosts: st.driftBoosts, ultCount: st.ultCount, coins: runs.me.coins || 0,
+    lapTexts: runs.lapTimes.map((t, i) => `L${i + 1} ${fmt(t)}`),
+    boardRows: board.map(r => ({ rank: r.rank, name: driverMeta[r.id].name, right: r.rank === 1 ? fmt(r.time) : '+' + (r.time - t0).toFixed(2) + 's', me: r.me }))
+  }
   dialog({
     title: heading,
     watermark: won ? 'VICTORY' : 'RESULT',
     icon: won ? UI_ICONS.trophy : UI_ICONS.flag,
-    stamp: record ? 'NEW RECORD' : (won ? 'VICTORY' : 'FINISH'),
+    stamp: record ? 'NEW RECORD' : (med.tier !== 'none' ? med.tier.toUpperCase() : (won ? 'VICTORY' : 'FINISH')),
     body:
-      `<p>${cleanLabel(c.name)} / ${cleanLabel(c.title)} (${modeLabel} / ${vehicleMeta[mode].name})</p>` +
-      `<p>你的用时 <b>${fmt(runs.elapsed)}</b>${record ? (gameMode ? ' — 新纪录并已刷新幽灵车' : ' — 新纪录') : ''}</p>` +
+      `<p>${cleanLabel(c.name)} / ${cleanLabel(c.title)} (${modeLabel} / ${vehicleMeta[mode].name}${gameMode === 0 ? ' / ' + diffLabel : ''})</p>` +
+      `<p>你的用时 <b>${fmt(runs.elapsed)}</b>${medalBadge}${record ? (gameMode === 1 ? ' — 新纪录并已刷新幽灵车' : ' — 新纪录') : ''}${nextGoalTxt}</p>` +
       statsHtml + lapsHtml + `<div class="board">${rowsHtml}</div>`,
-    buttons: [['再跑一场', start], ['返回主菜单', home]],
-    wide: !gameMode
+    buttons: [['再跑一场', () => start(false)], ['保存战绩分享卡', downloadShareCard], ['返回主菜单', home]],
+    wide: gameMode !== 1
   })
 }
 
@@ -646,16 +781,27 @@ function audioIcon(on) {
   el.title = on ? '声音：开 (M)' : '声音：关 (M)'
 }
 
+function bgmIcon(on) {
+  const el = $('bgmToggle')
+  el.innerHTML = on ? UI_ICONS.musicOn : UI_ICONS.musicOff
+  el.setAttribute('aria-pressed', String(on))
+  el.setAttribute('aria-label', on ? '关闭配乐' : '开启配乐')
+  el.title = on ? '配乐：开 (N)' : '配乐：关 (N)'
+}
+
 // Event bindings
-vehicleBtns.forEach((btn, i) => (btn.onclick = () => { mode = i; choose(who) }))
+vehicleBtns.forEach((btn, i) => (btn.onclick = () => { mode = i; choose(who); getRecord() }))
 modeBtns.forEach((btn, i) => (btn.onclick = () => { gameMode = i; choose(who); getRecord() }))
 hazardBtns.forEach((btn, i) => (btn.onclick = () => { hazardsOn = i === 0; choose(who) }))
+diffBtns.forEach((btn, i) => (btn.onclick = () => { difficulty = i; choose(who) }))
 drivers.forEach((id, i) => ($(id).onclick = () => choose(i)))
 $('sound').onclick = () => audioIcon(mute())
 audioIcon(true)
+$('bgmToggle').onclick = () => bgmIcon(toggleBgm())
+bgmIcon(isBgmOn())
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})
 $('pause').onclick = pause
-$('start').onclick = start
+$('start').onclick = () => start(false)
 $('item').onclick = () => { if (state === 'race') runs?.use() }
 $('ultBtn').onclick = () => { if (state === 'race') runs?.useUlt() }
 $('prev').onclick = () => switchCourse(-1)
@@ -670,7 +816,7 @@ hubBtns.forEach((btn, idx) => {
   btn.onclick = () => {
     hubFocus = idx; syncHubFocus()
     const target = btn.dataset.go
-    if (target === 'start') start()
+    if (target === 'start') start(false)
     else if (target === 'archives') openGuide(0)
     else setMenuStage(target)
   }
@@ -684,6 +830,7 @@ window.addEventListener('keydown', e => {
   if (state === 'race' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(a)) e.preventDefault()
   keys[a] = true
   if (a === 'KeyM') $('sound').click()
+  if (a === 'KeyN') $('bgmToggle').click()
 
   if (a === 'Escape' || (a === 'KeyP' && (state === 'race' || state === 'pause'))) {
     e.preventDefault()
@@ -698,7 +845,7 @@ window.addEventListener('keydown', e => {
   if (state === 'guide' || (state === 'menu' && menuStage === 'archives')) {
     if (a === 'ArrowLeft' || a === 'ArrowRight') {
       e.preventDefault(); playUi('uiNav')
-      renderArchives(wrap(archiveTab + (a === 'ArrowRight' ? 1 : -1), 3))
+      renderArchives(wrap(archiveTab + (a === 'ArrowRight' ? 1 : -1), 4))
     }
     return
   }
@@ -722,7 +869,7 @@ window.addEventListener('keydown', e => {
   }
 
   if (a === 'Enter') {
-    if (state === 'end') { e.preventDefault(); return start() }
+    if (state === 'end') { e.preventDefault(); return start(gameMode === 2 && cup && !cup.finished) }
     if (state === 'pause') { e.preventDefault(); return pause() }
     return
   }
@@ -730,13 +877,22 @@ window.addEventListener('keydown', e => {
   if (state === 'race') {
     if (a === 'KeyE' || a === 'ShiftLeft') runs.use()
     if (a === 'KeyQ' || a === 'KeyF') runs.useUlt()
+    if (a === 'KeyH') sound(mode === 1 ? 'bell' : 'horn')
     if (a === 'KeyC') { view = (view + 1) % 3; notify(['追车视角', '高位视角', '后轮视角'][view]) }
   }
 })
 window.addEventListener('keyup', e => (keys[e.code] = false))
 
+function syncPedalBtn() {
+  const pedal = $('tPedal')
+  if (!pedal) return
+  keys.KeyW = false; keys.KeyS = false
+  pedal.dataset.key = autoGas ? 'KeyS' : 'KeyW'
+  pedal.textContent = autoGas ? '刹车' : '油门'
+}
 $('tAuto').classList.toggle('on', autoGas)
-$('tAuto').onclick = () => { autoGas = !autoGas; $('tAuto').classList.toggle('on', autoGas); playUi('uiNav') }
+syncPedalBtn()
+$('tAuto').onclick = () => { autoGas = !autoGas; $('tAuto').classList.toggle('on', autoGas); syncPedalBtn(); playUi('uiNav') }
 const touchBtns = [...document.querySelectorAll('#touch button[data-key]')]
 const touchPointers = new Map(touchBtns.map(b => [b, new Set()]))
 function clearTouchInput() {
@@ -745,22 +901,23 @@ function clearTouchInput() {
     btn.classList.remove('hit')
     keys[btn.dataset.key] = false
   }
+  keys.KeyW = false; keys.KeyS = false
   $('tItem').classList.remove('hit')
   $('tUlt').classList.remove('hit')
 }
 for (const btn of touchBtns) {
-  const ids = touchPointers.get(btn), key = btn.dataset.key
+  const ids = touchPointers.get(btn)
   btn.addEventListener('pointerdown', e => {
     e.preventDefault()
     ids.add(e.pointerId)
     try { btn.setPointerCapture(e.pointerId) } catch {}
     btn.classList.add('hit')
-    keys[key] = true
+    keys[btn.dataset.key] = true
   })
   const release = e => {
     if (e && e.pointerId !== undefined) ids.delete(e.pointerId)
     else ids.clear()
-    if (!ids.size) { keys[key] = false; btn.classList.remove('hit') }
+    if (!ids.size) { keys[btn.dataset.key] = false; btn.classList.remove('hit') }
   }
   btn.addEventListener('pointerup', release)
   btn.addEventListener('pointercancel', release)
@@ -799,6 +956,31 @@ window.addEventListener('blur', () => { keys = {}; clearTouchInput(); if (state 
 document.addEventListener('visibilitychange', () => { if (document.hidden) { keys = {}; clearTouchInput(); if (state === 'race') pause() } })
 window.addEventListener('resize', resize)
 
+function pollGamepad(baseKeys) {
+  gpRear = false
+  const pads = navigator.getGamepads?.()
+  if (!pads) return baseKeys
+  let gp = null
+  for (const p of pads) if (p && p.connected) { gp = p; break }
+  if (!gp) return baseKeys
+  const b = i => !!(gp.buttons[i]?.pressed || (gp.buttons[i]?.value > 0.35))
+  const ax = gp.axes[0] || 0
+  const out = { ...baseKeys }
+  if (ax < -0.24 || b(14)) out.KeyA = true
+  if (ax > 0.24 || b(15)) out.KeyD = true
+  if (b(7) || b(0)) out.KeyW = true
+  if (b(6) || b(1)) out.KeyS = true
+  if (b(5) || b(4) || b(2)) out.Space = true
+  gpRear = b(8) || b(11)
+  const itemNow = b(3), ultNow = b(10) || (b(4) && b(5)), viewNow = b(12), pauseNow = b(9)
+  if (itemNow && !gpPrev.item) runs?.use()
+  if (ultNow && !gpPrev.ult) runs?.useUlt()
+  if (viewNow && !gpPrev.view) { view = (view + 1) % 3; notify(['追车视角', '高位视角', '后轮视角'][view]) }
+  if (pauseNow && !gpPrev.pause) pause()
+  gpPrev = { item: itemNow, ult: ultNow, view: viewNow, pause: pauseNow, horn: false }
+  return out
+}
+
 function frame(ms) {
   const dt = clamp((ms - last) / 1000, 0.001, 0.1)
   last = ms
@@ -815,8 +997,8 @@ function frame(ms) {
       const k = runs.me, v = c.at(k.s, k.d), ang = v.angle + PI + (1.65 - finishTimer) * 1.55
       k.model.animate(now, 0, false, false, 0, 1, 1, k.s, k.road, 0, 4)
       cam.fov = 52; cam.updateProjectionMatrix()
-      cam.position.set(v.x + sin(ang) * 5.2, 2.45, v.z + cos(ang) * 5.2)
-      cam.lookAt(v.x, 1.35, v.z)
+      cam.position.set(v.x + sin(ang) * 5.2, v.y + 2.45, v.z + cos(ang) * 5.2)
+      cam.lookAt(v.x, v.y + 1.35, v.z)
       const w = innerWidth, h = innerHeight
       fx.clearRect(0, 0, w, h)
       for (const cf of confetti) {
@@ -830,14 +1012,22 @@ function frame(ms) {
       if (finishTimer <= 0) { fx.clearRect(0, 0, w, h); result() }
     } else if (state === 'end' && runs) {
       endElapsed += dt
-      runs.me.model.animate(now, 0, false, false, 0, 1, 1, runs.me.s, runs.me.road, 0, 4)
-      courseArt.setShowcase(runs.me.model.root.position, runs.me.model.root.rotation.y, true)
-      updatePodiumCam(cam, runs.me, c, now, endElapsed, portrait, isReducedMotion())
+      const multi = !runs.timeTrial && !!runs.podiumAnchor
+      if (multi) {
+        runs.animatePodium(now)
+        courseArt.setShowcase(runs.podiumAnchor, runs.podiumAnchor.angle, true)
+        updatePodiumCam(cam, runs.me, c, now, endElapsed, portrait, isReducedMotion(), true, runs.podiumAnchor)
+      } else {
+        runs.me.model.animate(now, 0, false, false, 0, 1, 1, runs.me.s, runs.me.road, 0, 4)
+        courseArt.setShowcase(runs.me.model.root.position, runs.me.model.root.rotation.y, true)
+        updatePodiumCam(cam, runs.me, c, now, endElapsed, portrait, isReducedMotion(), false)
+      }
       renderMenuFx(dt, 'archives')
     } else if (state === 'race') {
       courseArt.setShowcase(null, 0, false)
       messageTime -= dt
-      const activeKeys = autoGas && !keys.KeyS && !keys.ArrowDown ? { ...keys, KeyW: true } : keys
+      const baseKeys = autoGas && !keys.KeyS && !keys.ArrowDown ? { ...keys, KeyW: true } : keys
+      const activeKeys = pollGamepad(baseKeys)
       for (let t = dt; t > 0; t -= 1 / 120) runs.advance(min(t, 1 / 120), activeKeys)
       runs.place(now, min(dt, 0.035))
       if (!applyCountdownSweep(cam, runs, c, mode, portrait, isReducedMotion() || location.hash === '#qa').sweeping) chase(dt)
@@ -869,7 +1059,12 @@ if (location.hash === '#qa') {
     get info() { return renderer.info.render },
     tele(s) { runs.me.s = s },
     setGameMode(m) { gameMode = m; choose(who, true); getRecord() },
+    setDifficulty(d) { difficulty = d; choose(who, true) },
     setHazards(v) { hazardsOn = !!v; choose(who, true) },
+    getCupState() { return cup ? { stage: cup.stage, total: cup.totalStages, finished: cup.finished, standings: cup.getCupStandings() } : null },
+    getMedalInfo(t) { return evaluateMedal(t, getMedalTargets(c, mode)) },
+    getAchievements() { return [...loadUnlocked()] },
+    renderShareCard() { return lastSharePayload ? renderShareCardCanvas(lastSharePayload).width : 0 },
     giveItem(id) { if (runs) { runs.me.rolling = 0; runs.me.item = id } },
     setEnergy(v) { if (runs) runs.me.energy = v },
     setWave(v) { forceWave = v },

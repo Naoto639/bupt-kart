@@ -124,12 +124,24 @@ export function course(index){
   let j=(i+origin)%n,p=pts[j],v=pts[(j+3)%n].clone().sub(pts[(j+n-3)%n]).normalize()
   cache.push({x:p.x,z:p.z,dx:v.x,dz:v.z})
  }
- function elevation(){return 0}
- function grade(){return 0}
+ const bridgeA=def.reverse?(length-1405):1285
+ const bridgeB=def.reverse?(length-1285):1405
+ const bridgeMid=(bridgeA+bridgeB)*.5,bridgeHalf=(bridgeB-bridgeA)*.5,bridgePeak=1.95
+ function elevation(s){
+  if(campus!==1)return 0
+  const u=wrap(s,length),dx=abs(u-bridgeMid)
+  if(dx>=bridgeHalf)return 0
+  const t=.5*(1+cos(PI*dx/bridgeHalf))
+  return bridgePeak*t*t
+ }
+ function grade(s){
+  if(campus!==1)return 0
+  return (elevation(s+.5)-elevation(s-.5))
+ }
  function at(s,off=0){
   let u=wrap(s,length)*n/length,i=Math.floor(u)%n,k=u-Math.floor(u),a=cache[i],b=cache[(i+1)%n]
   let dx=mix(a.dx,b.dx,k),dz=mix(a.dz,b.dz,k)
-  return {y:0,x:mix(a.x,b.x,k)-dz*off,z:mix(a.z,b.z,k)+dx*off,dx,dz,angle:atan2(dx,dz)}
+  return {y:elevation(s),x:mix(a.x,b.x,k)-dz*off,z:mix(a.z,b.z,k)+dx*off,dx,dz,angle:atan2(dx,dz)}
  }
  function bend(s,d=9){let a=at(s-d),b=at(s+d);return atan2(a.dx*b.dz-a.dz*b.dx,a.dx*b.dx+a.dz*b.dz)/(2*d)}
  const speedBumps=def.bumpFracs.map(f=>f*length)
