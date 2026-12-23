@@ -1,0 +1,16 @@
+{
+  "name": "bupt-kart",
+  "version": "1.0.0",
+  "description": "奶蛙飞车（北邮版） - 北京邮电大学双校区 3D 竞速游戏",
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node build.cjs && node ui-test.cjs && node road-test.cjs && node audit.cjs && node prove.cjs"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.52.0",
+    "three": "^0.175.0"
+  },
+  "private": true
+}
