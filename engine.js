@@ -12,6 +12,7 @@ export function texture(w,h,draw){let c=document.createElement('canvas');c.width
 export function mat(c,s=false){return c.isMaterial?c:new (s?T.MeshBasicMaterial:T.MeshLambertMaterial)(c.isTexture?{map:c}:{color:c})}
 export function mesh(parent,geo,c,x=0,y=0,z=0){let m=new T.Mesh(geo,mat(c));m.position.set(x,y,z);parent.add(m);return m}
 const cube=new T.BoxGeometry(),ball=new T.SphereGeometry(1,24,14),can=new T.CylinderGeometry(1,1,1,24)
+cube.userData.shared=ball.userData.shared=can.userData.shared=true
 export function box(p,c,x,y,z,w,h,d,r=0){let o=mesh(p,r?new RoundedBoxGeometry(w,h,d,2,r):cube,c,x,y,z);if(!r)o.scale.set(w,h,d);return o}
 export function orb(p,c,x,y,z,w,h=w,d=w){let o=mesh(p,ball,c,x,y,z);o.scale.set(w,h,d);return o}
 export function cyl(p,c,x,y,z,r,h){let o=mesh(p,can,c,x,y,z);o.scale.set(r,h,r);return o}

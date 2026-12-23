@@ -30,6 +30,7 @@ export function racetrack(scene,course){
 
  const shortcuts=getShortcuts(course)
  const inGrassCut=(s,e)=>shortcuts.some(sc=>sc.type==='grass'&&sc.side===e&&s>=sc.s0&&s<=sc.s1)
+ const lampSpots=[]
 
  for(let e of [-1,1]){
   let n=Math.ceil(L/2)
@@ -50,6 +51,7 @@ export function racetrack(scene,course){
     let l=at(s,e*(W+1.65))
     add('pole',0x203b66,l.x,l.y+3.05,l.z,.085,6.1,.085)
     add('box',nt?0xfff0a0:0xfff6d4,l.x,l.y+6.0,l.z,nt?.55:.29,nt?.34:.2,nt?.95:.75,l.angle,0,0,!nt)
+    if(nt)lampSpots.push({lp:at(s,e*(W-.35)),lh:l,cyan:i%38===0})
     if(i%38===0){
      let flag=at(s,e*(W+1.06))
      add('box',nt?(i%76?0x18e0ff:0xff44c0):(i%76?buptBlue:buptGold),flag.x,flag.y+4.5,flag.z,1.04,2.42,.06,flag.angle,0,0,!nt)
@@ -156,6 +158,32 @@ export function racetrack(scene,course){
  }
 
  bake()
+ // Night Streetlamp Ground Light Pools & Soft Head Halos (single InstancedMesh batch -> cinematic midnight glow!)
+ if(nt&&lampSpots.length){
+  const poolTex=texture(128,128,(g,w,h)=>{
+   const gr=g.createRadialGradient(w/2,h/2,2,w/2,h/2,w/2)
+   gr.addColorStop(0,'rgba(255,244,195,0.44)')
+   gr.addColorStop(.45,'rgba(120,210,255,0.18)')
+   gr.addColorStop(1,'rgba(20,60,140,0)')
+   g.fillStyle=gr;g.fillRect(0,0,w,h)
+  })
+  const poolGeo=new T.PlaneGeometry(8.8,8.8);poolGeo.rotateX(-PI/2)
+  const poolMat=new T.MeshBasicMaterial({map:poolTex,transparent:true,blending:T.AdditiveBlending,depthWrite:false})
+  const poolMesh=new T.InstancedMesh(poolGeo,poolMat,lampSpots.length)
+  const haloGeo=new T.SphereGeometry(1.15,8,6)
+  const haloMat=new T.MeshBasicMaterial({color:0xffe8a0,transparent:true,opacity:.24,blending:T.AdditiveBlending,depthWrite:false})
+  const haloMesh=new T.InstancedMesh(haloGeo,haloMat,lampSpots.length)
+  const dObj=new T.Object3D(),cWarm=new T.Color(0xffe088),cCyan=new T.Color(0x48f2ff)
+  lampSpots.forEach(({lp,lh,cyan},idx)=>{
+   dObj.position.set(lp.x,lp.y+.055,lp.z);dObj.rotation.set(0,lp.angle,0);dObj.scale.set(1,1,1);dObj.updateMatrix()
+   poolMesh.setMatrixAt(idx,dObj.matrix);poolMesh.setColorAt(idx,cyan?cCyan:cWarm)
+   dObj.position.set(lh.x,lh.y+6.0,lh.z);dObj.scale.set(1,1,1);dObj.updateMatrix()
+   haloMesh.setMatrixAt(idx,dObj.matrix);haloMesh.setColorAt(idx,cyan?cCyan:cWarm)
+  })
+  poolMesh.instanceMatrix.needsUpdate=poolMesh.instanceColor.needsUpdate=true
+  haloMesh.instanceMatrix.needsUpdate=haloMesh.instanceColor.needsUpdate=true
+  p.add(poolMesh,haloMesh)
+ }
  return {
   p,pads,drops,shortcuts,
   update(t){

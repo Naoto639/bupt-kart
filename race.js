@@ -4,6 +4,7 @@ import {vehicle} from './bike'
 import {createCampusHazards,buildBulletBusShell,buildPatrolDrone,buildHeadlightBeams} from './hazards'
 import {createRaceVfx} from './vfx'
 import {DIFFICULTIES,AI_PERSONAS} from './progression'
+import {haptic} from './audio'
 export {AI_PERSONAS}
 
 export const items=['','5G 满格冲刺','校园网防火墙','404 追踪信号弹','银杏落叶堆','教务系统崩溃','北邮校车护航','导员查寝无人机']
@@ -61,13 +62,13 @@ export const DRIFT_TIERS=[.42,1.05,1.75]
 export const fmt=t=>[Math.floor(t/60),Math.floor(t%60),Math.floor(t*100)%100].map(x=>String(x).padStart(2,'0')).join(':').replace(/:(\d\d)$/,'.$1')
 
 // gameMode: 0 = 6-car Competitive Race, 1 = Solo Time Trial, 2 = 4-Stage Cup; difficulty: 0=50cc, 1=100cc, 2=150cc
-export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=null,hazardsOn=true,difficulty=1,onAch=null){
+export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=null,hazardsOn=true,difficulty=1,onAch=null,weather=0){
  c.repave()
  const timeTrial=gameMode===1
  const veh=vehicleMeta[mode]
  const diff=DIFFICULTIES[difficulty]||DIFFICULTIES[1]
  let p=group(world),cars=[],traps=[],shots=[],drones=[],coins=[],elapsed=0,count=3,ended=false
- let hadGasEarly=false,warnCool=0,blueWarnCool=0,lightningFlash=0,rouletteTick=0,ghostTimer=0,ghostRec=[]
+ let hadGasEarly=false,warnCool=0,blueWarnCool=0,lightningFlash=0,rouletteTick=0,ghostTimer=0,ghostRec=[],whooshCool=0
  let {at,length:L,width:W,bend,laps}=c
  const shortcuts=track.shortcuts||[]
  const hazards=createCampusHazards(p,c,hazardsOn)
@@ -113,13 +114,13 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    rank:1,finish:0,wallHits:0
   })
  }
- // Solo Time Trial Holographic Ghost Racer (replays personal best run from localStorage!)
- let ghost=null,ghostState=null
+ // Solo Time Trial Holographic Ghost Racer (personal best, friend challenge, or built-in benchmark!)
+ let ghost=null,ghostState=null,ghostMat=null
  if(timeTrial&&ghostData&&Array.isArray(ghostData.pts)&&ghostData.pts.length>2){
   const gm=vehicle(p,ghostData.id??who,false,ghostData.mode??mode)
-  const gMat=new T.MeshBasicMaterial({color:0x42f5ff,transparent:true,opacity:.34,depthWrite:false})
-  gm.root.traverse(o=>{if(o.isMesh){o.material=gMat;o.castShadow=false;o.receiveShadow=false}})
-  ghost={model:gm,pts:ghostData.pts}
+  ghostMat=new T.MeshBasicMaterial({color:ghostData.challenge?0xff64e0:0x42f5ff,transparent:true,opacity:.36,depthWrite:false})
+  gm.root.traverse(o=>{if(o.isMesh){o.material=ghostMat;o.castShadow=false;o.receiveShadow=false}})
+  ghost={model:gm,pts:ghostData.pts,stepSec:ghostData.stepSec||.15}
  }
  for(const car of cars)car.road.update(car,0)
  for(const drop of track.drops){drop.cool=timeTrial?1e9:0}
@@ -137,10 +138,10 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   if(k.coins>0)k.coins=max(0,k.coins-2)
   const u=at(k.s,k.d)
   vfx.emitBurst(u.x,u.y,u.z,heavy?0xff2b56:0xffba1a,0x38f2ff,heavy?24:14,heavy?8.5:5.8)
-  if(!k.i){notify(msg);sound('hit');vfx.triggerShake(heavy?.42:.25,heavy?4:1.8)}
+  if(!k.i){notify(msg);sound('hit');vfx.triggerShake(heavy?.42:.25,heavy?4:1.8);haptic(heavy?[40,25,45]:35)}
  }
 
- function useItem(k){
+ function useItem(k,holdBack=false){
   if(timeTrial||k.spin||count>0||ended)return
   // Mario Kart Roulette snap-stop if player taps E after 0.22s of spinning!
   if(k.rolling>0){
@@ -162,9 +163,18 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    shots.push({s:k.s+1,d:k.d,q,target,life:6,owner:k})
   }
   if(item===4){
-   let u=at(k.s-3,k.d),q=group(p,u.x,u.y+.16,u.z)
+   // Context-smart forward lob when a rival sits ahead & player isn't holding brake (S+E always drops behind!)
+   const rivalAhead=!k.i&&!holdBack&&cars.some(q=>q!==k&&delta(q.s-k.s)>4&&delta(q.s-k.s)<22&&abs(q.d-k.d)<3.5)
+   const q=group(p)
    for(let j=0;j<7;j++){let a=j*tau/7;orb(q,j%2?0xf5b818:0xffdc42,cos(a)*.42,.04,sin(a)*.42,.64,.16,.28).rotation.y=-a}
-   traps.push({s:k.s-3,d:k.d,q,life:22})
+   if(rivalAhead){
+    const u=at(k.s+2,k.d);q.position.set(u.x,u.y+.6,u.z)
+    traps.push({s:k.s+2,d:k.d,q,life:22,lob:.44,s0:k.s+2,s1:k.s+18,d0:k.d})
+    sound('throwLeaf');notify('前抛银杏落叶！')
+   }else{
+    const u=at(k.s-3,k.d);q.position.set(u.x,u.y+.16,u.z)
+    traps.push({s:k.s-3,d:k.d,q,life:22})
+   }
   }
   if(item===5){
    // Item #5 教务系统崩溃 (Mario Kart Lightning!)
@@ -216,7 +226,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   const meta=driverMeta[k.id]
   const dur=[3.6,3.8,4.2,4.4,3.8,4.0][k.id]
   k.ult=dur;k.ultBeat=0
-  if(!k.i){stats.ultCount++;notify(meta.shout);sound('ult'+k.id);vfx.triggerShake(.24,4.2)}
+  if(!k.i){stats.ultCount++;notify(meta.shout);sound('ult'+k.id);vfx.triggerShake(.24,4.2);haptic([24,26,34])}
   const u0=at(k.s,k.d)
   vfx.emitBurst(u0.x,u0.y,u0.z,flameHex[k.id],0xffffff,16,6.8)
   if(k.id===0){k.jump=.78;boost(k,1.4);triggerFrogLaughWave(k)}
@@ -265,7 +275,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    if(count<=0&&(key.KeyW||key.ArrowUp)){
     if(!hadGasEarly){
      boost(me,mode===2?1.42:1.18);charge(me,14)
-     notify('🔥 完美弹射起步！');sound('perfectStart');ach('perfect_launch')
+     notify('🔥 完美弹射起步！');sound('perfectStart');ach('perfect_launch');haptic([20,25,28])
     }else{
      boost(me,mode===2?.95:.65)
      notify(mode===2?'电动车火箭弹射！':'起步加速！')
@@ -278,6 +288,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   blueWarnCool=max(0,blueWarnCool-dt)
   lightningFlash=max(0,lightningFlash-dt)
   rouletteTick=max(0,rouletteTick-dt)
+  whooshCool=max(0,whooshCool-dt)
   hazards.update(elapsed,dt)
   if(timeTrial){
    ghostTimer+=dt
@@ -499,7 +510,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
      const steerCharge=steer===k.driftDir?1.45:steer===-k.driftDir?.82:1.08
      k.drift=min(2.2,k.drift+dt*drvMult*steerCharge)
      const newTier=k.drift>DRIFT_TIERS[2]?3:k.drift>DRIFT_TIERS[1]?2:k.drift>=DRIFT_TIERS[0]?1:0
-     if(newTier>k.driftTier){k.driftTier=newTier;sound('drift'+newTier)}
+     if(newTier>k.driftTier){k.driftTier=newTier;sound('drift'+newTier);haptic(12)}
      charge(k,dt*15)
      turn=k.driftDir*.72+steer*.38
     }else{
@@ -672,7 +683,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    }
 
    // Traps (Ginkgo leaves, Meituan PinHaoFan bento, or Niulai's low-poly square "半导体" stone!)
-   for(let a of traps)if(a.life>0&&abs(delta(a.s-k.s))<.45+hl*.74&&abs(k.d-a.d)<.46+hw){
+   for(let a of traps)if(a.life>0&&!(a.lob>0)&&abs(delta(a.s-k.s))<.45+hl*.74&&abs(k.d-a.d)<.46+hw){
     if(k.jump>0){
      if(mode===1&&!bot&&!k.hoppedObs){k.hoppedObs=true;boost(k,.72);charge(k,12);notify('单车精准兔跳越过陷阱！');ach('bike_hopper')}
      continue
@@ -749,7 +760,23 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     }
    }
   }
-  for(let a of traps)a.life-=dt
+  for(let a of traps){
+   a.life-=dt
+   if(a.lob>0){
+    a.lob=max(0,a.lob-dt)
+    const pFrac=1-a.lob/.44
+    a.s=mix(a.s0,a.s1,pFrac)
+    const u=at(a.s,a.d)
+    a.q.position.set(u.x,u.y+.16+sin(pFrac*PI)*2.4,u.z)
+    a.q.rotation.y+=dt*9
+   }
+  }
+  // Close-range flyby whoosh when speeding past rivals or BUPT Shuttle Bus
+  if(whooshCool<=0&&me.v>20){
+   const closeRival=cars.some(q=>q!==me&&abs(delta(q.s-me.s))<2.8&&abs(q.d-me.d)<3.2&&abs(q.v-me.v)>4)
+   const closeBus=hazards.list.some(h=>h.kind==='bus'&&abs(delta(h.s-me.s))<4.5&&abs(h.d-me.d)<3.4)
+   if(closeRival||closeBus){sound('whoosh');whooshCool=1.8}
+  }
   for(let arr of [traps,shots])for(let j=arr.length-1;j>=0;j--)if(arr[j].life<=0)p.remove(arr.splice(j,1)[0].q)
   for(let j=drones.length-1;j>=0;j--)if(drones[j].life<=0)p.remove(drones.splice(j,1)[0].dr.q)
 
@@ -804,7 +831,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     w.position.y=.014+model.radius+travel
     w.rotation.x=wrap(k.s/model.radius,tau)
    }
-   // 3D Spatial Drift Sparks / Smoke & Boost Trail Particles
+   // 3D Spatial Drift Sparks / Smoke, Rubber Skid Marks, Slipstream Streaks, Rain Spray & Boost Trails!
    k.fxTimer-=dt
    if(k.fxTimer<=0&&(!k.i||abs(delta(k.s-me.s))<48)){
     k.fxTimer=.042
@@ -812,8 +839,17 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     const fxv=sin(yaw),fzv=cos(yaw),rxv=fzv,rzv=-fxv
     if(k.driftDir&&k.drift>.10&&!k.jump){
      vfx.emitDrift(v.x,v.y,v.z,fxv,fzv,rxv,rzv,k.driftTier,k.i?1:2)
+     vfx.addSkid(v.x,v.y,v.z,fxv,fzv,rxv,rzv,yaw,mode?.22:.64)
+    }else if(k.spin>0&&!k.jump){
+     vfx.addSkid(v.x,v.y,v.z,fxv,fzv,rxv,rzv,yaw,mode?.22:.64)
     }else if(k.boost>0||k.ult>0||k.bullet>0){
      vfx.emitBoost(v.x,v.y,v.z,fxv,fzv,k.ult>0?flameHex[k.id]:0x38f2ff)
+    }
+    if(!k.i&&(k.draft>.12||k.busDraft>.12)){
+     vfx.emitSlipstream(v.x,v.y,v.z,fxv,fzv,rxv,rzv,k.busDraft>k.draft)
+    }
+    if(!k.i&&weather===1&&k.v>14&&!k.jump){
+     vfx.emitSplash(v.x,v.y,v.z,fxv,fzv,rxv,rzv)
     }
    }
   }
@@ -826,7 +862,8 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   }
   vfx.update(dt)
   if(ghost){
-   const idx=elapsed/.15,i0=min(ghost.pts.length-1,Math.floor(idx)),i1=min(ghost.pts.length-1,i0+1),f=idx-i0
+   const gStep=ghost.stepSec||.15
+   const idx=elapsed/gStep,i0=min(ghost.pts.length-1,Math.floor(idx)),i1=min(ghost.pts.length-1,i0+1),f=idx-i0
    const p0=ghost.pts[i0],p1=ghost.pts[i1]
    const gs=mix(p0[0],p1[0],f),gd=mix(p0[1],p1[1],f),gpsi=mix(p0[2],p1[2],f),gj=p0[3]?1.0:0
    const gv=at(gs,gd)
@@ -887,13 +924,28 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   }
  }
 
+ function dispose(){
+  vfx.dispose()
+  coinGeo.dispose();coinMat.dispose()
+  if(ghostMat)ghostMat.dispose()
+  // Safely reclaim per-race geometries created dynamically inside p while preserving shared module primitives
+  const seenGeo=new Set()
+  p.traverse(o=>{
+   if(o.isMesh&&o.geometry&&!o.geometry.userData?.shared&&!seenGeo.has(o.geometry)){
+    seenGeo.add(o.geometry);o.geometry.dispose()
+   }
+  })
+ }
+
  return {
-  p,me,cars,advance,place,standings,hazards,vfx,coins,arrangePodium,animatePodium,
+  p,me,cars,advance,place,standings,hazards,vfx,coins,shots,drones,shortcuts,arrangePodium,animatePodium,dispose,
   get podiumAnchor(){return podiumAnchor},
   get nearBus(){return hazards.list.some(h=>h.kind==='bus'&&delta(h.s-me.s)>3&&delta(h.s-me.s)<28&&abs(h.d-me.d)<3.5)},
+  get surfaceState(){return {type:c.surfaceType?c.surfaceType(me.s,me.d):'asphalt',off:abs(me.d)>W+.08}},
   getCameraImpulse:()=>vfx.getCameraImpulse(),
   ghostIsBenchmark:!!(ghostData&&ghostData.benchmark),
-  use:()=>useItem(me),
+  ghostIsChallenge:!!(ghostData&&ghostData.challenge),
+  use:(holdBack=false)=>useItem(me,holdBack),
   useUlt:()=>useUlt(me),
   lapTimes,timeTrial,ghostRec,stats,
   get ghostPos(){return ghostState},

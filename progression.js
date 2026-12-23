@@ -131,6 +131,79 @@ export function buildBenchmarkGhost(courseData, vehMode = 0, driverId = 0) {
   return { id: driverId, mode: vehMode, benchmark: true, targetTime, pts }
 }
 
+// === 5. Weather Themes (0: Clear, 1: Autumn Rain, 2: First Snow) ===
+export const WEATHERS = [
+  { id: 0, name: '晴朗', code: 'CLEAR' },
+  { id: 1, name: '秋雨', code: 'RAIN' },
+  { id: 2, name: '初雪', code: 'SNOW' }
+]
+
+// === 6. Zero-Backend Shareable Friend Ghost Challenge Links (#challenge=...) ===
+// Quantizes ghost trajectory to 0.30s steps (3 bytes/sample) -> compact URL-safe Base64 (~1 KB)!
+function bytesToB64Url(bytes) {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function b64UrlToBytes(str) {
+  const norm = str.replace(/-/g, '+').replace(/_/g, '/')
+  const pad = norm.length % 4 ? '='.repeat(4 - (norm.length % 4)) : ''
+  const bin = atob(norm + pad)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+export function encodeChallengeCode({ track = 0, mode = 0, driver = 0, time = 0, pts = [] }) {
+  if (!Array.isArray(pts) || pts.length < 4) return ''
+  // Downsample 0.15s recording to 0.30s (stride 2) keeping final point
+  const sampled = []
+  for (let i = 0; i < pts.length; i += 2) sampled.push(pts[i])
+  if ((pts.length - 1) % 2 !== 0) sampled.push(pts[pts.length - 1])
+  const maxN = Math.min(480, sampled.length)
+  const buf = new Uint8Array(6 + maxN * 3)
+  buf[0] = 1 // format v1
+  buf[1] = (track & 3) | ((mode & 3) << 2) | ((driver & 7) << 4)
+  const cs = clamp(Math.round(time * 100), 0, 65535)
+  buf[2] = (cs >> 8) & 255; buf[3] = cs & 255
+  buf[4] = (maxN >> 8) & 255; buf[5] = maxN & 255
+  let prevS = -5
+  for (let i = 0; i < maxN; i++) {
+    const [s, d, psi] = sampled[i]
+    const ds = clamp(Math.round((s - prevS) * 4), 0, 255)
+    prevS += ds / 4
+    buf[6 + i * 3] = ds
+    buf[6 + i * 3 + 1] = clamp(Math.round(d * 10) + 128, 0, 255)
+    buf[6 + i * 3 + 2] = clamp(Math.round(psi * 60) + 128, 0, 255)
+  }
+  return bytesToB64Url(buf)
+}
+
+export function decodeChallengeCode(code) {
+  try {
+    if (!code || typeof code !== 'string') return null
+    const raw = code.replace(/^#?challenge=/i, '').trim()
+    const buf = b64UrlToBytes(raw)
+    if (buf.length < 18 || buf[0] !== 1) return null
+    const meta = buf[1]
+    const track = meta & 3, mode = (meta >> 2) & 3, driver = (meta >> 4) & 7
+    if (track > 3 || mode > 2 || driver > 5) return null
+    const time = ((buf[2] << 8) | buf[3]) / 100
+    const count = (buf[4] << 8) | buf[5]
+    if (count < 4 || buf.length < 6 + count * 3) return null
+    const pts = []
+    let s = -5
+    for (let i = 0; i < count; i++) {
+      s += buf[6 + i * 3] / 4
+      const d = (buf[6 + i * 3 + 1] - 128) / 10
+      const psi = (buf[6 + i * 3 + 2] - 128) / 60
+      pts.push([Math.round(s * 10) / 10, Math.round(d * 100) / 100, Math.round(psi * 100) / 100, 0])
+    }
+    return { track, mode, driver, id: driver, time, challenge: true, stepSec: 0.30, pts }
+  } catch { return null }
+}
+
 // Safe localStorage wrapper supporting v3 per-vehicle keys + legacy v2/v1 fallback
 export function loadRecord(trackIndex, gameMode, vehMode) {
   try {

@@ -593,6 +593,43 @@ function rectsOverlap(a, b, pad = -0.5) {
     await p.locator('#arcBackBtn').click()
     console.log('V14_V15_CHECK PASSED:', JSON.stringify(v15Check))
 
+    // 6d. Verify v1.6 features: High-precision Meituan & Niulai vertex counts, 3D skid marks, weather switch, Photo Mode, Challenge Codec & clean dispose on repeated restarts!
+    const v16Check = await p.evaluate(() => {
+      // Check high-precision sculpted vertex budgets on Meituan Kangaroo (id=3) & Niulai (id=4)
+      const countVerts = id => {
+        qa.home(); qa.load(0); qa.setGameMode(1); qa.choose(id); qa.start()
+        let v = 0
+        qa.r.me.model.guy.body.traverse(o => { if (o.isMesh && o.geometry?.attributes?.position) v += o.geometry.attributes.position.count })
+        return v
+      }
+      const meituanVerts = countVerts(3), niulaiVerts = countVerts(4)
+      // Trigger drift -> 3D skid marks laid on asphalt during rendered place() frame
+      qa.sim(4.2, { KeyW: true }); qa.sim(0.55, { KeyW: true, KeyD: true, Space: true }); qa.r.place(10, 0.05)
+      const skids = qa.r.vfx.skidCount
+      // Encode & decode live Friend Ghost Challenge code
+      const chCode = qa.encodeChallenge()
+      const chDec = qa.decodeChallenge(chCode)
+      // Weather switching (Rain & Snow) + Photo Mode enter/exit
+      qa.setWeather(1); const wRain = qa.env.weather
+      qa.setWeather(2); const wSnow = qa.env.weather
+      qa.setWeather(0)
+      qa.enterPhotoMode()
+      const photoState = qa.state, photoVisible = !document.getElementById('photoBar').classList.contains('off')
+      qa.exitPhotoMode(true)
+      const afterPhotoState = qa.state
+      // Stress-test clean GPU dispose across 3 rapid restarts
+      for (let k = 0; k < 3; k++) { qa.start(); qa.sim(0.2, { KeyW: true }) }
+      return { meituanVerts, niulaiVerts, skids, chOk: !!(chDec && chDec.challenge && chDec.pts.length >= 4), wRain, wSnow, photoState, photoVisible, afterPhotoState }
+    })
+    assert.ok(v16Check.meituanVerts >= 9000, 'Sculpted Meituan Kangaroo must have high-precision mesh (>=9000 verts), got ' + v16Check.meituanVerts)
+    assert.ok(v16Check.niulaiVerts >= 7000, 'Sculpted Niulai must have high-precision mesh (>=7000 verts), got ' + v16Check.niulaiVerts)
+    assert.ok(v16Check.skids >= 2, 'Drifting must lay 3D rubber skid marks on road, got ' + v16Check.skids)
+    assert.equal(v16Check.chOk, true, 'Friend ghost challenge URL codec roundtrip failed')
+    assert.equal(v16Check.wRain, 1); assert.equal(v16Check.wSnow, 2)
+    assert.equal(v16Check.photoState, 'photo'); assert.equal(v16Check.photoVisible, true)
+    assert.equal(v16Check.afterPhotoState, 'pause')
+    console.log('V16_CHECK PASSED:', JSON.stringify(v16Check))
+
     // 7. Capture Night Reverse Track menu + live race shots
     for (const [ci, di, vi, ts, mShot, rShot] of [
       [2, 5, 0, 150, 'night_xitucheng_menu.png', 'night_xitucheng_race.png'],

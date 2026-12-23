@@ -17,6 +17,17 @@ export function createRaceVfx(parent) {
   puffMesh.frustumCulled = false
   parent.add(puffMesh)
 
+  // 3D Ground Rubber Skid Marks Ring Buffer (1 single DrawCall, hugs bridge elevation!)
+  const MAX_SKID = 220
+  const skidGeo = new T.PlaneGeometry(0.24, 0.96)
+  skidGeo.rotateX(-PI / 2)
+  const skidMat = new T.MeshBasicMaterial({ color: 0x0e121c, transparent: true, opacity: 0.42, depthWrite: false })
+  const skidMesh = new T.InstancedMesh(skidGeo, skidMat, MAX_SKID)
+  skidMesh.frustumCulled = false
+  parent.add(skidMesh)
+  const skids = Array.from({ length: MAX_SKID }, () => ({ life: 0 }))
+  let skidCur = 0
+
   const makePool = n => Array.from({ length: n }, () => ({
     life: 0, maxLife: 1,
     x: 0, y: -99, z: 0,
@@ -33,8 +44,10 @@ export function createRaceVfx(parent) {
   const hideMat = new T.Matrix4().makeScale(0, 0, 0)
   for (let i = 0; i < MAX_SPARK; i++) { sparkMesh.setMatrixAt(i, hideMat); sparkMesh.setColorAt(i, sparks[i].col) }
   for (let i = 0; i < MAX_PUFF; i++) { puffMesh.setMatrixAt(i, hideMat); puffMesh.setColorAt(i, puffs[i].col) }
+  for (let i = 0; i < MAX_SKID; i++) skidMesh.setMatrixAt(i, hideMat)
   sparkMesh.instanceMatrix.needsUpdate = sparkMesh.instanceColor.needsUpdate = true
   puffMesh.instanceMatrix.needsUpdate = puffMesh.instanceColor.needsUpdate = true
+  skidMesh.instanceMatrix.needsUpdate = true
 
   let shakeAmp = 0, shakeTime = 0, fovKick = 0
 
@@ -55,6 +68,44 @@ export function createRaceVfx(parent) {
 
   function addPuff(x, y, z, vx, vy, vz, colorHex, life = 0.48, s0 = 0.7, s1 = 1.85, grav = -0.8) {
     pCur = spawn(puffs, pCur, MAX_PUFF, x, y, z, vx, vy, vz, colorHex, life, s0, s1, grav)
+  }
+
+  function addSkid(x, y, z, fx, fz, rx, rz, yaw, halfTrack = 0.62) {
+    for (const side of [-halfTrack, halfTrack]) {
+      const idx = skidCur
+      skidCur = (skidCur + 1) % MAX_SKID
+      skids[idx].life = 7.5
+      dummy.position.set(x + rx * side - fx * 0.85, y + 0.048, z + rz * side - fz * 0.85)
+      dummy.rotation.set(0, yaw, 0)
+      dummy.scale.set(1, 1, 1)
+      dummy.updateMatrix()
+      skidMesh.setMatrixAt(idx, dummy.matrix)
+    }
+    skidMesh.instanceMatrix.needsUpdate = true
+  }
+
+  function emitSlipstream(x, y, z, fx, fz, rx, rz, isBus = false) {
+    const col = isBus ? 0x58f8ff : 0xc8f4ff
+    for (const side of [-1, 1]) {
+      const ox = side * (0.85 + Math.random() * 0.45)
+      addSpark(
+        x + rx * ox + fx * (1.8 + Math.random() * 2.2),
+        y + 0.55 + Math.random() * 0.75,
+        z + rz * ox + fz * (1.8 + Math.random() * 2.2),
+        -fx * (14 + Math.random() * 6), 0.15, -fz * (14 + Math.random() * 6),
+        col, 0.22, isBus ? 1.15 : 0.78, 0.10, 0
+      )
+    }
+  }
+
+  function emitSplash(x, y, z, fx, fz, rx, rz) {
+    for (const side of [-0.62, 0.62]) {
+      addPuff(
+        x + rx * side - fx * 0.9, y + 0.16, z + rz * side - fz * 0.9,
+        -fx * 2.4 + (Math.random() - 0.5) * 1.2, 1.1 + Math.random() * 1.1, -fz * 2.4 + (Math.random() - 0.5) * 1.2,
+        0xb8dcff, 0.28, 0.36, 1.05, 6.5
+      )
+    }
   }
 
   function emitDrift(x, y, z, fx, fz, rx, rz, tier, count = 2) {
@@ -162,6 +213,14 @@ export function createRaceVfx(parent) {
     fovKick = max(0, fovKick - step * 14)
     stepPool(sparks, sparkMesh, step)
     stepPool(puffs, puffMesh, step)
+    let skidDirty = false
+    for (let i = 0; i < MAX_SKID; i++) {
+      if (skids[i].life > 0) {
+        skids[i].life -= step
+        if (skids[i].life <= 0) { skidMesh.setMatrixAt(i, hideMat); skidDirty = true }
+      }
+    }
+    if (skidDirty) skidMesh.instanceMatrix.needsUpdate = true
   }
 
   function getCameraImpulse() {
@@ -174,9 +233,20 @@ export function createRaceVfx(parent) {
     }
   }
 
+  function dispose() {
+    sparkGeo.dispose(); sparkMat.dispose()
+    puffGeo.dispose(); puffMat.dispose()
+    skidGeo.dispose(); skidMat.dispose()
+  }
+
   return {
-    emitDrift, emitBoost, emitLanding, emitBurst,
-    triggerShake, update, getCameraImpulse,
+    addSkid, emitSlipstream, emitSplash, emitDrift, emitBoost, emitLanding, emitBurst,
+    triggerShake, update, getCameraImpulse, dispose,
+    get skidCount() {
+      let n = 0
+      for (const s of skids) if (s.life > 0) n++
+      return n
+    },
     get activeCount() {
       let n = 0
       for (const p of sparks) if (p.life > 0) n++

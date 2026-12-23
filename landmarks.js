@@ -653,3 +653,123 @@ export function buildShaheSouthGate(parent, heroBoxes, nt) {
     face(g, mat(sign('北京邮电大学 沙河校区', signFg, signBg, 768, 128), nt), 0, 9.9, e * 1.38, 23.8, 2.25, e > 0 ? 0 : PI)
   }
 }
+
+// Landmark 7: 教三楼 (-139, 134) — Iconic Jiao-3 Heritage Brick Teaching Building along Ginkgo Avenue (v1.6)
+export function buildJiaoSan(parent, facMats, roofMat, heroBoxes, nt) {
+  const x = -139, z = 134, w = 110, d = 36, h = 24
+  const stone = nt ? 0x3b4866 : 0xf0eadc
+  const cream = nt ? 0x4b5878 : 0xf7f2e6
+  const plinth = nt ? 0x263148 : 0xc1bbb0
+  const roofCol = nt ? 0x1e2c48 : 0x6c3229
+  heroBoxes.push([x, z, w + 2, d + 4, 0])
+
+  const g = group(parent, x, 0, z, 0)
+  box(g, plinth, 0, 0.9, 0, w + 1.8, 1.8, d + 1.8)
+  masonryBox(g, facMats[0], roofMat, 0, 1.8 + (h - 1.8) * 0.5, 0, w, h - 1.8, d, 4.6, 4.1)
+
+  // Symmetrical projecting East/West wings with pitched hipped roofs
+  for (const e of [-1, 1]) {
+    const wx = e * (w * 0.5 - 9)
+    masonryBox(g, facMats[0], roofMat, wx, 1.8 + (h - 1.0) * 0.5, -0.5, 18, h - 1.0, d + 1.4, 4.6, 4.1)
+    buildHippedRoof(g, 19.2, d + 2.6, 3.4, h + 0.9, roofCol, cream, wx, -0.5)
+  }
+  for (const yBand of [2.0, 10.0, 17.6, h + 0.2]) box(g, cream, 0, yBand, 0, w + 1.2, yBand > h ? 0.78 : 0.44, d + 1.2)
+  for (let px = -42; px <= 42; px += 7) {
+    if (Math.abs(px) < 13) continue
+    for (const e of [-1, 1]) box(g, stone, px, h * 0.52, e * (d * 0.5 + 0.2), 0.72, h - 2.2, 0.48)
+  }
+
+  // Grand North Colonnade Portico facing Jiao-3 Ginkgo Avenue (-Z) — strictly within local z >= -21.0!
+  const pZ = -d * 0.5
+  box(g, plinth, 0, 0.9, pZ - 1.4, 25, 1.8, 2.8)
+  for (let j = 0; j < 4; j++) box(g, j % 2 ? plinth : cream, 0, 0.22 + j * 0.4, pZ - 2.6 + j * 0.32, 21, 0.4, 0.36)
+  for (let i = -3; i <= 3; i++) {
+    const cx = i * 3.55
+    box(g, cream, cx, 2.2, pZ - 2.0, 1.1, 0.7, 1.1)
+    cyl(g, stone, cx, 6.4, pZ - 2.0, 0.44, 7.8)
+    box(g, cream, cx, 10.5, pZ - 2.0, 1.18, 0.48, 1.18)
+  }
+  box(g, cream, 0, 11.1, pZ - 1.3, 25.4, 1.1, 3.0)
+  buildHippedRoof(g, w - 34, d + 1.6, 3.8, h + 0.5, roofCol, cream)
+  const signBg = nt ? '#061538' : '#0b2d6b', signFg = nt ? '#52f5ff' : '#ffefaa'
+  face(g, mat(sign('北京邮电大学  教 三 楼', signFg, signBg, 640, 112), nt), 0, 11.2, pZ - 2.86, 15.2, 2.2, PI)
+  if (nt) box(g, mat(0xffdf7a, true), 0, h + 0.62, 0, w + 1.4, 0.16, d + 1.4)
+}
+
+// Landmark 8: 未来学习大楼 / 原老图书馆 (25, 34) — Modern Finned Glass Academic Tower (v1.6)
+export function buildFutureLibrary(parent, facMats, roofMat, heroBoxes, nt) {
+  const x = 25, z = 34, w = 46, d = 60, h = 26
+  const navy = nt ? 0x102b6c : 0x0b2d6b
+  const stone = nt ? 0x3b4866 : 0xede7da
+  const cream = nt ? 0x4b5878 : 0xf6f1e6
+  const plinth = nt ? 0x263148 : 0xc0bab0
+  heroBoxes.push([x, z, w + 2, d + 2, 0])
+
+  const g = group(parent, x, 0, z, 0)
+  box(g, plinth, 0, 1.0, 0, w + 2.0, 2.0, d + 2.0)
+  masonryBox(g, facMats[1], roofMat, 0, 2.0 + (h - 2.0) * 0.5, 0, w, h - 2.0, d, 4.6, 4.1)
+
+  // Architectural stone corner piers + full-height rhythmic vertical sun-shading fins
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    box(g, stone, sx * (w * 0.5 - 2.2), h * 0.5 + 1, sz * (d * 0.5 - 2.2), 4.8, h - 1.5, 4.8)
+  }
+  for (let i = -3; i <= 3; i++) {
+    box(g, cream, i * 5.4, h * 0.5 + 0.8, d * 0.5 + 0.55, 0.82, h - 2.4, 1.1)
+    box(g, cream, i * 5.4, h * 0.5 + 0.8, -(d * 0.5 + 0.55), 0.82, h - 2.4, 1.1)
+  }
+  for (let i = -4; i <= 4; i++) {
+    box(g, cream, -(w * 0.5 + 0.55), h * 0.5 + 0.8, i * 5.6, 1.1, h - 2.4, 0.82)
+  }
+  // West fountain-facing glass entrance sky-canopy
+  box(g, navy, -(w * 0.5 + 1.4), 7.8, 0, 3.0, 0.85, 22)
+  // Cantilevered upper cornice + glass clerestory skylight crown
+  box(g, cream, 0, h + 0.6, 0, w + 2.4, 1.2, d + 2.4)
+  box(g, navy, 0, h + 1.5, 0, w + 2.8, 0.75, d + 2.8)
+  box(g, stone, 0, h + 3.4, 0, 32, 3.2, 42)
+  box(g, mat(nt ? 0x52f5ff : 0x8cc8e8, nt), 0, h + 3.5, 0, 33.2, 2.1, 38)
+  box(g, cream, 0, h + 5.2, 0, 34, 0.65, 44)
+
+  const signBg = nt ? '#061538' : '#0b2d6b', signFg = nt ? '#52f5ff' : '#ffdf28'
+  face(g, mat(sign('未来学习大楼 / 图书馆', signFg, signBg, 640, 120), nt), 0, 12.2, d * 0.5 + 1.25, 17.5, 2.4, 0)
+  face(g, mat(sign('未来学习大楼 / 图书馆', signFg, signBg, 640, 120), nt), -(w * 0.5 + 1.25), 12.2, 0, 17.5, 2.4, -PI / 2)
+  if (nt) box(g, mat(0x52f5ff, true), 0, h + 1.95, 0, w + 3.0, 0.18, d + 3.0)
+}
+
+// Landmark 9: 北邮体育馆 (158, -40) — Multi-Ribbed Arched Steel Barrel-Vault Arena (v1.6)
+export function buildBuptGym(parent, facMats, roofMat, heroBoxes, nt) {
+  const x = 158, z = -40, w = 88, d = 58, h = 16
+  const navy = nt ? 0x102b6c : 0x0b2d6b
+  const steel = nt ? 0x3a547a : 0xd6e1ed
+  const ribCol = nt ? 0x52f5ff : 0xf2f6fa
+  const plinth = nt ? 0x263148 : 0xbcb8ae
+  heroBoxes.push([x, z, w + 2, d + 2, 0])
+
+  const g = group(parent, x, 0, z, 0)
+  box(g, plinth, 0, 0.8, 0, w + 2.4, 1.6, d + 2.4)
+  masonryBox(g, facMats[1], roofMat, 0, 1.6 + (h - 1.6) * 0.5, 0, w, h - 1.6, d, 4.8, 4.2)
+  box(g, navy, 0, h + 0.35, 0, w + 1.6, 0.75, d + 1.6)
+
+  // True semi-cylindrical vaulted arena roof shell
+  const vaultGeo = new T.CylinderGeometry(d * 0.5, d * 0.5, w, 24, 1, false, 0, PI)
+  vaultGeo.rotateZ(PI / 2)
+  const vault = new T.Mesh(vaultGeo, new T.MeshPhongMaterial({ color: steel, specular: 0x88aacc, shininess: 55 }))
+  vault.scale.set(1, 0.44, 1)
+  vault.position.set(0, h + 0.5, 0)
+  vault.castShadow = vault.receiveShadow = true
+  g.add(vault)
+
+  // 9 exterior raised architectural steel arch ribs spanning across the arena roof!
+  const ribGeo = new T.TorusGeometry(d * 0.506, 0.42, 8, 28, PI)
+  ribGeo.rotateY(PI / 2)
+  const ribMat = nt ? mat(ribCol, true) : new T.MeshPhongMaterial({ color: ribCol, specular: 0xffffff, shininess: 70 })
+  for (let i = -4; i <= 4; i++) {
+    const rib = new T.Mesh(ribGeo, ribMat)
+    rib.scale.set(1, 0.44, 1)
+    rib.position.set(i * 10.2, h + 0.55, 0)
+    g.add(rib)
+  }
+  // West entrance canopy & glowing stadium signage
+  box(g, navy, -(w * 0.5 + 1.4), 6.2, 0, 2.8, 0.9, 20)
+  const signBg = nt ? '#061538' : '#0b2d6b', signFg = nt ? '#52f5ff' : '#ffffff'
+  face(g, mat(sign('北京邮电大学  体育馆', signFg, signBg, 640, 112), nt), -(w * 0.5 + 0.65), 11.4, 0, 18.5, 2.9, -PI / 2)
+}

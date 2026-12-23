@@ -1,7 +1,7 @@
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {T,V,PI,tau,cos,sin,atan2,hypot,min,max,abs,clamp,random as R,reset,group,box,orb,cyl,mesh,mat,texture,face,floor,sign,instancer,maps} from './engine'
 import {createSkyMaterial,bakeCampusShade,applyShadeToMaterial,createFoliageBaker} from './campus-art'
-import {createFacadeMaterials,masonryBox,buildWestGate,buildJiaoYi,buildShaheLibrary,buildJiaziBell,buildMaoPlaza,buildShaheSouthGate} from './landmarks'
+import {createFacadeMaterials,masonryBox,buildWestGate,buildJiaoYi,buildShaheLibrary,buildJiaziBell,buildMaoPlaza,buildShaheSouthGate,buildJiaoSan,buildFutureLibrary,buildBuptGym} from './landmarks'
 import {encodeQr} from './qr'
 import {buildCampusLife} from './campus-life'
 
@@ -94,11 +94,8 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   // 4. Handcrafted 教一楼 (-9, -39)
   buildJiaoYi(p,facMats,roofMat,heroBoxes,nt)
 
-  // 5. 未来学习大楼 / 原老图书馆 (25, 34) + 音乐喷泉 (-24, 42)
-  const fut=building(25,34,46,60,26,0,1,'未来学习大楼',true,navy)
-  box(fut,0xecf1f7,0,28.2,0,34,3.4,44)
-  for(let i=-3;i<=3;i++)box(fut,0xf4f0e8,i*5.5,13,30.4,.9,24,1.1)
-  face(fut,sign('未来学习大楼 / 图书馆','#ffdf28','#0b2d6b',640,120),0,12,31.2,16.5,2.3,0)
+  // 5. Handcrafted 未来学习大楼 / 原老图书馆 (25, 34) + 音乐喷泉 (-24, 42)
+  buildFutureLibrary(p,facMats,roofMat,heroBoxes,nt)
   // Music fountain plaza (-24, 42) (static basin here; animated water jets added in scenery!)
   floor(p,0xd9d2c4,-24,.03,42,32,28)
   cyl(p,0xdad4c6,-24,.35,42,7.8,.7)
@@ -124,20 +121,14 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
   const sg=group(p,-52,0,-104,0)
   cyl(sg,0x14458a,0,3.2,0,.45,6.4);orb(sg,0xffdf28,0,6.8,0,1.2)
 
-  // 7. 教三楼 (-139, 134) & 教四楼 (-152, -39)
-  const j3=building(-139,134,110,36,24,0,0,'教三楼',true,0x7d3a2f)
-  box(j3,stone,0,5.2,-18.8,24,10.4,3.0)
-  for(let i=-3;i<=3;i++)cyl(j3,stone,i*3.4,4.8,-20,.42,9.6)
-  face(j3,sign('教  三  楼','#ffefaa','#0b2d6b',512,112),0,10.8,-20.6,12.5,2.2,PI)
+  // 7. Handcrafted 教三楼 (-139, 134) & 教四楼 (-152, -39)
+  buildJiaoSan(p,facMats,roofMat,heroBoxes,nt)
   building(-152,-39,112,36,23,0,0,'教四楼',true,0x7d3a2f)
 
-  // 8. 科学会堂 (76, 28) & 北邮体育馆 (158, -40) & 12层新科研楼 (73, -286) & 红色田径场 (174, 107)
+  // 8. 科学会堂 (76, 28) & Handcrafted 北邮体育馆 (158, -40) & 12层新科研楼 (73, -286) & 红色田径场 (174, 107)
   const hall=building(76,28,36,52,18,0,1,'科学会堂',true,navy)
   box(hall,0xf4f0e8,0,19.8,0,26,3.2,40,.6)
-  const gym=group(p,158,0,-40,0)
-  masonryBox(gym,facMats[1],roofMat,0,9,0,88,18,58,4.8,4.2)
-  const arch=cyl(gym,0xdce4ee,0,18.5,0,29,88);arch.rotation.z=PI/2;arch.scale.set(14,88,29)
-  face(gym,sign('北邮体育馆','#ffffff','#0b2d6b',512,112),-44.4,11,0,16,2.8,-PI/2)
+  buildBuptGym(p,facMats,roofMat,heroBoxes,nt)
   const sci=building(73,-286,62,56,42,0,1,'新科研楼',true,navy)
   box(sci,0x1c4a82,0,44.5,0,42,4.5,36)
   stadium(p,174,107,88,156,0)
@@ -201,7 +192,9 @@ export function scenery(scene,c){
  const heroBoxes=[],treeSpots=[]
  const sky=createSkyMaterial(sh,nt)
  let dome=mesh(p,new T.SphereGeometry(1180,32,18),sky)
- scene.fog=new T.FogExp2(nt?(sh?0x11183b:0x0c1836):(sh?0xfed5a8:0xcbeafa),nt?.00205:(sh?.00165:.00185))
+ const baseFogHex=nt?(sh?0x11183b:0x0c1836):(sh?0xfed5a8:0xcbeafa)
+ const baseFogDens=nt?.00205:(sh?.00165:.00185)
+ scene.fog=new T.FogExp2(baseFogHex,baseFogDens)
  scene.add(new T.HemisphereLight(nt?0x6688cc:(sh?0xffeadf:0xfffaf2),nt?0x241d42:(sh?0x9d94b2:0xb8c2d6),nt?1.25:1.65))
  let sun=new T.DirectionalLight(nt?(sh?0xa8c8ff:0xb4d2ff):(sh?0xffb878:0xfff0d0),nt?1.35:(sh?2.35:2.25))
  scene.add(sun,sun.target)
@@ -423,8 +416,38 @@ export function scenery(scene,c){
   fireflies.instanceColor.needsUpdate=true;amb.add(fireflies)
  }
 
+ // === Optional Campus Weather Layers (0: Clear, 1: Autumn Rain, 2: First Snow) ===
+ let activeWeather=0
+ const rainMesh=new T.InstancedMesh(new T.BoxGeometry(.035,1.45,.035),new T.MeshBasicMaterial({color:0xc8e8ff,transparent:true,opacity:.52}),220)
+ const rainData=Array.from({length:220},()=>({ox:(R()-.5)*70,oy:R()*24,oz:(R()-.5)*70,sp:24+R()*10}))
+ rainMesh.visible=false;amb.add(rainMesh)
+ const snowMesh=new T.InstancedMesh(new T.OctahedronGeometry(.11,0),new T.MeshBasicMaterial({color:0xf4f9ff,transparent:true,opacity:.88}),180)
+ const snowData=Array.from({length:180},()=>({ox:(R()-.5)*78,oy:R()*22,oz:(R()-.5)*78,sp:2.0+R()*1.8,sw:1.1+R()*1.8,ph:R()*tau,sc:.6+R()*.7}))
+ snowMesh.visible=false;amb.add(snowMesh)
+
+ function setWeather(w=0){
+  activeWeather=w
+  rainMesh.visible=w===1
+  snowMesh.visible=w===2
+  if(ginkgoLeaves)ginkgoLeaves.visible=w===0
+  if(w===1){
+   scene.fog.color.setHex(nt?0x081326:0x869bb4)
+   scene.fog.density=baseFogDens*1.45
+   grassMat.color.setHex(0x8899a8)
+  }else if(w===2){
+   scene.fog.color.setHex(nt?0x14223e:0xdce8f6)
+   scene.fog.density=baseFogDens*1.38
+   grassMat.color.setHex(nt?0x9cb4d6:0xecf4ff)
+  }else{
+   scene.fog.color.setHex(baseFogHex)
+   scene.fog.density=baseFogDens
+   grassMat.color.setHex(0xffffff)
+  }
+ }
+
  return {
-  p,dome,campusLife,
+  p,dome,campusLife,setWeather,
+  get weather(){return activeWeather},
   ringJiaziBell(){bellRingTimer=4.5},
   setShowcase(pos,yaw,on){
    showcaseRig.visible=!!(on&&pos)
@@ -435,6 +458,29 @@ export function scenery(scene,c){
    if(water)water.material.uniforms.time.value=t
    dome.position.copy(cam.position)
    campusLife.update(t)
+   if(activeWeather===1){
+    const cx=cam.position.x,cz=cam.position.z
+    for(let i=0;i<rainData.length;i++){
+     const d=rainData[i]
+     const y=24-((d.oy+t*d.sp)%24)
+     const wx=cx+((((d.ox+t*2.6)%70)+70)%70)-35
+     const wz=cz+((((d.oz+t*1.2)%70)+70)%70)-35
+     dummy.position.set(wx,y,wz);dummy.rotation.set(.12,0,-.14);dummy.scale.set(1,1,1);dummy.updateMatrix()
+     rainMesh.setMatrixAt(i,dummy.matrix)
+    }
+    rainMesh.instanceMatrix.needsUpdate=true
+   }else if(activeWeather===2){
+    const cx=cam.position.x,cz=cam.position.z
+    for(let i=0;i<snowData.length;i++){
+     const d=snowData[i]
+     const y=22-((d.oy+t*d.sp)%21.5)
+     const wx=cx+((((d.ox+sin(t*d.sw+d.ph)*2.6+t*1.1)%78)+78)%78)-39
+     const wz=cz+((((d.oz+cos(t*d.sw*.8+d.ph)*2.6)%78)+78)%78)-39
+     dummy.position.set(wx,y,wz);dummy.rotation.set(t+d.ph,t*1.4,0);dummy.scale.setScalar(d.sc);dummy.updateMatrix()
+     snowMesh.setMatrixAt(i,dummy.matrix)
+    }
+    snowMesh.instanceMatrix.needsUpdate=true
+   }
    if(bellRig&&bellRingTimer>0){
     bellRingTimer=max(0,bellRingTimer-.016)
     const decay=bellRingTimer/4.5

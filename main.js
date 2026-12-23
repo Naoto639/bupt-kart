@@ -4,11 +4,11 @@ import { racetrack } from './track'
 import { kart } from './kart'
 import { vehicle } from './bike'
 import { race, fmt, items, itemMeta, driverMeta, vehicleMeta, DRIFT_TIERS } from './race'
-import { activate, mute, toggleBgm, isBgmOn, sound, motor, driftAudio, bgm, menuBgm } from './audio'
+import { activate, mute, toggleBgm, isBgmOn, sound, motor, driftAudio, surfaceAudio, revCountdown, bgm, menuBgm } from './audio'
 import { UI_ICONS, ITEM_ICON_KEYS, cleanLabel, stripNoticeEmoji, campusCode, formatRank, computeLiveDelta, formatLapDelta, buildBaseMap, drawMinimap } from './ui-assets'
 import { MENU_STAGES, createMenuCamera, applyCountdownSweep, updatePodiumCam } from './menu-cam'
 import { createMenuFx } from './menu-fx'
-import { DIFFICULTIES, createCupSession, getMedalTargets, evaluateMedal, buildBenchmarkGhost, loadRecord, saveRecord, loadSavedGhost, saveGhostRun } from './progression'
+import { DIFFICULTIES, WEATHERS, createCupSession, getMedalTargets, evaluateMedal, buildBenchmarkGhost, encodeChallengeCode, decodeChallengeCode, loadRecord, saveRecord, loadSavedGhost, saveGhostRun } from './progression'
 import { ACHIEVEMENTS, loadUnlocked, unlockAchievement, hasSeenTip, markTipSeen, renderShareCardCanvas } from './achievements'
 
 const $ = id => document.getElementById(id)
@@ -39,7 +39,8 @@ const WATERMARKS = {
   archives: ['ARCHIVES', 'SKILLS & ITEMS DATA']
 }
 
-let mode = 0, gameMode = 0, hazardsOn = true, difficulty = 1, cup = null, who = 0, index = 0
+let mode = 0, gameMode = 0, hazardsOn = true, difficulty = 1, weather = 0, cup = null, friendChallenge = null, who = 0, index = 0
+let photoYaw = 0.6, photoPitch = 0.28, photoDist = 5.6, photoFilterIdx = 0, photoDrag = null
 let state = 'menu', menuStage = 'hub', archiveOrigin = 'hub', archiveTab = 0, hubFocus = 0
 let runs, world, c, courseArt, track, view = 0, now = 1, last = performance.now()
 let keys = {}, messageTime = 0, best = 0, ratio = 1
@@ -55,6 +56,7 @@ const vehicleBtns = [...$('vehicles').children]
 const modeBtns = [...$('modes').children]
 const hazardBtns = [...$('hazardsToggle').children]
 const diffBtns = [...$('difficulty').children]
+const weatherBtns = [...$('weather').children]
 const hubBtns = [...document.querySelectorAll('#st-hub .hub-item')]
 const arcTabBtns = [...$('arcTabs').children]
 const dockSegBtns = [...document.querySelectorAll('#loadoutDock .dock-seg')]
@@ -109,10 +111,15 @@ function getRecord() {
   best = loadRecord(index, recMode, mode)
   const targets = getMedalTargets(c, mode)
   const med = best ? evaluateMedal(best, targets) : null
+  const hasFriend = gameMode === 1 && friendChallenge && friendChallenge.track === index && friendChallenge.mode === mode
   const hasGhost = gameMode === 1 && !!loadGhost()
-  const modeTag = gameMode === 2 ? '4 站双校区杯赛' : gameMode === 1 ? (hasGhost ? '单人计时赛（个人幽灵就绪）' : '单人计时赛（基准幽灵就绪）') : '6 车竞速赛'
+  const modeTag = gameMode === 2 ? '4 站双校区杯赛' : gameMode === 1 ? (hasFriend ? `好友幽灵挑战 (${fmt(friendChallenge.time)})` : hasGhost ? '单人计时赛（个人幽灵就绪）' : '单人计时赛（基准幽灵就绪）') : '6 车竞速赛'
   const medalTxt = med && med.tier !== 'none' ? ` [${med.label.split(' ')[0]}]` : ''
   $('record').textContent = c.laps + ' 圈 / ' + (best ? '最佳 ' + fmt(best) + medalTxt : modeTag) + ' / 金牌 ' + fmt(targets.gold)
+  show('challengeBanner', !!friendChallenge)
+  if (friendChallenge) {
+    $('challengeTxt').textContent = `好友挑战：${cleanLabel(courseDefs[friendChallenge.track].name)} / ${vehicleMeta[friendChallenge.mode].name} / ${fmt(friendChallenge.time)}`
+  }
 }
 
 function triggerWipe() {
@@ -253,6 +260,7 @@ function load(i) {
   const e = envs[i]
   world = e.scene; c = e.courseData; track = e.road; courseArt = e.art; titles = e.showcase
   track.p.visible = true
+  courseArt.setWeather?.(weather)
   choose(who, true)
 
   $('courseName').textContent = cleanLabel(c.name)
@@ -277,6 +285,8 @@ function choose(i, silent = false) {
   modeBtns.forEach((btn, j) => btn.classList.toggle('sel', gameMode === j))
   hazardBtns.forEach((btn, j) => btn.classList.toggle('sel', (j === 0) === hazardsOn))
   diffBtns.forEach((btn, j) => btn.classList.toggle('sel', difficulty === j))
+  weatherBtns.forEach((btn, j) => btn.classList.toggle('sel', weather === j))
+  courseArt?.setWeather?.(weather)
 
   const d = driverMeta[i], vm = vehicleMeta[mode]
   $('skillName').textContent = '《' + d.skill + '》'
@@ -501,8 +511,16 @@ function hud(dt = 0.016) {
   const k = runs.me
   updateHudTelemetry(k, dt)
   mini('map', true)
-  motor(k.v, k.boost || k.ult > 0 || k.bullet > 0, mode)
-  driftAudio(runs.count <= 0 && k.driftDir && !k.jump ? clamp(k.drift / 1.8, 0.25, 1) : 0, k.driftTier)
+  if (runs.count > 0) {
+    revCountdown(!!(keys.KeyW || keys.ArrowUp), runs.launchEarly, mode)
+    driftAudio(0, 0)
+    surfaceAudio('asphalt', 0, false, false)
+  } else {
+    motor(k.v, k.boost || k.ult > 0 || k.bullet > 0, mode)
+    driftAudio(k.driftDir && !k.jump ? clamp(k.drift / 1.8, 0.25, 1) : 0, k.driftTier)
+    const surf = runs.surfaceState || { type: 'asphalt', off: false }
+    surfaceAudio(surf.type, k.v, surf.off, weather === 1)
+  }
   if (runs.count <= 0 && state === 'race') bgm(true, runs.finalLap, c.night, c.campus === 1 && !c.night)
   updateRaceFx(k)
 }
@@ -517,16 +535,19 @@ function start(continueCup = false) {
   menuBgm(false)
   bgm(false)
   driftAudio(0, 0)
-  if (runs) { world.remove(runs.p); runs = null }
+  surfaceAudio('asphalt', 0, false, false)
+  if (runs) { runs.dispose?.(); world.remove(runs.p); runs = null }
   if (gameMode === 2) {
     if (!continueCup || !cup || cup.finished) cup = createCupSession(who, mode, difficulty)
     load(cup.trackIndex)
   } else {
     cup = null
   }
+  courseArt.setWeather?.(weather)
   titles.forEach(b => (b.root.visible = false))
-  const ghostToUse = gameMode === 1 ? (loadGhost() || buildBenchmarkGhost(c, mode, who)) : null
-  runs = race(world, c, track, who, raceNotify, sound, mode, gameMode, ghostToUse, hazardsOn, difficulty, awardAch)
+  const useFriend = gameMode === 1 && friendChallenge && friendChallenge.track === index && friendChallenge.mode === mode
+  const ghostToUse = gameMode === 1 ? (useFriend ? friendChallenge : (loadGhost() || buildBenchmarkGhost(c, mode, who))) : null
+  runs = race(world, c, track, who, raceNotify, sound, mode, gameMode, ghostToUse, hazardsOn, difficulty, awardAch, weather)
   runs.place(now, 0.016)
   state = 'race'
   archiveOrigin = 'hub'
@@ -551,9 +572,11 @@ function start(continueCup = false) {
 function home() {
   bgm(false)
   driftAudio(0, 0)
+  surfaceAudio('asphalt', 0, false, false)
+  exitPhotoMode(false)
   cup = null
   resetRunUi()
-  if (runs) { world.remove(runs.p); runs = null }
+  if (runs) { runs.dispose?.(); world.remove(runs.p); runs = null }
   closeDialog()
   keys = {}
   clearTouchInput()
@@ -613,16 +636,78 @@ function closeArchives() {
   pause()
 }
 
+const PHOTO_FILTERS = [
+  { name: '原片', cls: '' },
+  { name: '金秋胶片', cls: 'photo-film' },
+  { name: '赛博夜色', cls: 'photo-cyber' }
+]
+
+function applyPhotoFilter(idx) {
+  photoFilterIdx = wrap(idx, PHOTO_FILTERS.length)
+  document.body.classList.remove('photo-film', 'photo-cyber')
+  const f = PHOTO_FILTERS[photoFilterIdx]
+  if (f.cls) document.body.classList.add(f.cls)
+  $('photoFilter').textContent = '滤镜：' + f.name
+}
+
+function enterPhotoMode() {
+  if (!runs) return
+  state = 'photo'
+  closeDialog()
+  show('hud', false); show('pause', false); show('photoBar', true)
+  photoYaw = 0.55; photoPitch = 0.28; photoDist = 5.6
+  applyPhotoFilter(photoFilterIdx)
+  sound('uiConfirm')
+}
+
+function exitPhotoMode(returnToPause = true) {
+  document.body.classList.remove('photo-film', 'photo-cyber')
+  show('photoBar', false)
+  photoDrag = null
+  if (returnToPause && runs) {
+    show('hud', true); show('pause', true)
+    state = 'race'
+    pause()
+  }
+}
+
+function capturePhotoPostcard() {
+  if (!runs) return
+  sound('shutter')
+  renderer.render(world, cam)
+  const src = renderer.domElement
+  const cv = document.createElement('canvas')
+  cv.width = src.width; cv.height = src.height
+  const g = cv.getContext('2d')
+  if (photoFilterIdx === 1) g.filter = 'contrast(1.08) saturate(1.24) sepia(0.18)'
+  else if (photoFilterIdx === 2) g.filter = 'contrast(1.16) saturate(1.38) hue-rotate(-14deg)'
+  g.drawImage(src, 0, 0)
+  g.filter = 'none'
+  const barH = Math.max(44, Math.round(cv.height * 0.075))
+  g.fillStyle = 'rgba(2, 11, 31, 0.80)'
+  g.fillRect(0, cv.height - barH, cv.width, barH)
+  g.fillStyle = '#00e5ff'; g.fillRect(0, cv.height - barH, cv.width, 3)
+  g.fillStyle = '#ffffff'; g.font = `italic 900 ${Math.round(barH * 0.44)}px "Microsoft YaHei", sans-serif`
+  g.fillText(`北邮飞车  //  ${cleanLabel(c.name)}  ${cleanLabel(c.title)}`, 22, cv.height - barH * 0.34)
+  g.fillStyle = '#7cf7ff'; g.textAlign = 'right'; g.font = `700 ${Math.round(barH * 0.32)}px "Segoe UI", sans-serif`
+  g.fillText(`${driverMeta[who].name} / ${vehicleMeta[mode].name}`, cv.width - 22, cv.height - barH * 0.36)
+  const a = document.createElement('a')
+  a.download = `北邮飞车-校园纪念照-${cleanLabel(c.name)}.png`
+  a.href = cv.toDataURL('image/png')
+  a.click()
+}
+
 function pause() {
   if (state === 'pause') {
     closeDialog()
     state = 'race'
     last = performance.now()
     sound('uiConfirm')
-    if (runs && runs.count <= 0) bgm(true, runs.finalLap, c.night)
+    if (runs && runs.count <= 0) bgm(true, runs.finalLap, c.night, c.campus === 1 && !c.night)
   } else if (state === 'race') {
     bgm(false)
     driftAudio(0, 0)
+    surfaceAudio('asphalt', 0, false, false)
     state = 'pause'
     keys = {}
     clearTouchInput()
@@ -633,13 +718,13 @@ function pause() {
       icon: UI_ICONS.pause,
       stamp: campusCode(c),
       body: `<p>${cleanLabel(c.name)} / ${cleanLabel(c.title)} / 用时 <b>${fmt(runs.elapsed)}</b></p>`,
-      buttons: [['继续比赛', pause], ['查看技能与道具图鉴', () => openGuide(0)], ['重新开始', start], ['返回主菜单', home]]
+      buttons: [['继续比赛', pause], ['查看技能与道具图鉴', () => openGuide(0)], ['校园自由拍照模式', enterPhotoMode], ['重新开始', () => start(false)], ['返回主菜单', home]]
     })
   }
 }
 
 function beginCelebration() {
-  bgm(false); motor(0); driftAudio(0, 0)
+  bgm(false); motor(0); driftAudio(0, 0); surfaceAudio('asphalt', 0, false, false)
   state = 'celebrate'
   finishTimer = location.hash === '#qa' ? 0.32 : 1.65
   show('cornerWarn', false); show('missileWarn', false)
@@ -752,6 +837,22 @@ function result() {
     lapTexts: runs.lapTimes.map((t, i) => `L${i + 1} ${fmt(t)}`),
     boardRows: board.map(r => ({ rank: r.rank, name: driverMeta[r.id].name, right: r.rank === 1 ? fmt(r.time) : '+' + (r.time - t0).toFixed(2) + 's', me: r.me }))
   }
+  const copyChallengeLink = () => {
+    const recPts = runs.ghostRec?.length > 4 ? runs.ghostRec : (loadGhost()?.pts || [])
+    const code = encodeChallengeCode({ track: index, mode, driver: who, time: runs.elapsed, pts: recPts })
+    if (!code) return
+    const base = location.href.split('#')[0]
+    const url = `${base}#challenge=${code}`
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).catch(() => {})
+    sound('uiConfirm')
+    const btn = [...document.querySelectorAll('#dialog button.act')].find(b => b.textContent.includes('挑战链接'))
+    if (btn) btn.textContent = '已复制好友幽灵挑战链接！'
+  }
+
+  const ttButtons = gameMode === 1
+    ? [['再跑一场', () => start(false)], ['复制好友幽灵挑战链接', copyChallengeLink], ['保存战绩分享卡', downloadShareCard], ['返回主菜单', home]]
+    : [['再跑一场', () => start(false)], ['保存战绩分享卡', downloadShareCard], ['返回主菜单', home]]
+
   dialog({
     title: heading,
     watermark: won ? 'VICTORY' : 'RESULT',
@@ -761,7 +862,7 @@ function result() {
       `<p>${cleanLabel(c.name)} / ${cleanLabel(c.title)} (${modeLabel} / ${vehicleMeta[mode].name}${gameMode === 0 ? ' / ' + diffLabel : ''})</p>` +
       `<p>你的用时 <b>${fmt(runs.elapsed)}</b>${medalBadge}${record ? (gameMode === 1 ? ' — 新纪录并已刷新幽灵车' : ' — 新纪录') : ''}${nextGoalTxt}</p>` +
       statsHtml + lapsHtml + `<div class="board">${rowsHtml}</div>`,
-    buttons: [['再跑一场', () => start(false)], ['保存战绩分享卡', downloadShareCard], ['返回主菜单', home]],
+    buttons: ttButtons,
     wide: gameMode !== 1
   })
 }
@@ -794,6 +895,21 @@ vehicleBtns.forEach((btn, i) => (btn.onclick = () => { mode = i; choose(who); ge
 modeBtns.forEach((btn, i) => (btn.onclick = () => { gameMode = i; choose(who); getRecord() }))
 hazardBtns.forEach((btn, i) => (btn.onclick = () => { hazardsOn = i === 0; choose(who) }))
 diffBtns.forEach((btn, i) => (btn.onclick = () => { difficulty = i; choose(who) }))
+weatherBtns.forEach((btn, i) => (btn.onclick = () => { weather = i; choose(who) }))
+$('clearChallenge').onclick = () => { friendChallenge = null; if (location.hash.startsWith('#challenge=')) history.replaceState(null, '', location.pathname + location.search); getRecord(); playUi('uiBack') }
+$('photoFilter').onclick = () => { applyPhotoFilter(photoFilterIdx + 1); playUi('uiNav') }
+$('photoSnap').onclick = capturePhotoPostcard
+$('photoExit').onclick = () => exitPhotoMode(true)
+$('game').addEventListener('pointerdown', e => { if (state === 'photo') photoDrag = { x: e.clientX, y: e.clientY } })
+window.addEventListener('pointermove', e => {
+  if (state === 'photo' && photoDrag) {
+    photoYaw -= (e.clientX - photoDrag.x) * 0.007
+    photoPitch = clamp(photoPitch + (e.clientY - photoDrag.y) * 0.005, 0.06, 1.15)
+    photoDrag = { x: e.clientX, y: e.clientY }
+  }
+}, { passive: true })
+window.addEventListener('pointerup', () => { photoDrag = null })
+window.addEventListener('wheel', e => { if (state === 'photo') photoDist = clamp(photoDist + e.deltaY * 0.005, 2.8, 18) }, { passive: true })
 drivers.forEach((id, i) => ($(id).onclick = () => choose(i)))
 $('sound').onclick = () => audioIcon(mute())
 audioIcon(true)
@@ -834,6 +950,7 @@ window.addEventListener('keydown', e => {
 
   if (a === 'Escape' || (a === 'KeyP' && (state === 'race' || state === 'pause'))) {
     e.preventDefault()
+    if (state === 'photo') return exitPhotoMode(true)
     if (state === 'guide') return closeArchives()
     if (state === 'menu') { if (menuStage !== 'hub') setMenuStage('hub'); return }
     return pause()
@@ -875,7 +992,7 @@ window.addEventListener('keydown', e => {
   }
 
   if (state === 'race') {
-    if (a === 'KeyE' || a === 'ShiftLeft') runs.use()
+    if (a === 'KeyE' || a === 'ShiftLeft') runs.use(!!(keys.KeyS || keys.ArrowDown))
     if (a === 'KeyQ' || a === 'KeyF') runs.useUlt()
     if (a === 'KeyH') sound(mode === 1 ? 'bell' : 'horn')
     if (a === 'KeyC') { view = (view + 1) % 3; notify(['追车视角', '高位视角', '后轮视角'][view]) }
@@ -984,9 +1101,18 @@ function pollGamepad(baseKeys) {
 function frame(ms) {
   const dt = clamp((ms - last) / 1000, 0.001, 0.1)
   last = ms
-  if (state === 'menu' || state === 'race' || state === 'guide' || state === 'celebrate' || state === 'end') {
+  if (state === 'menu' || state === 'race' || state === 'guide' || state === 'celebrate' || state === 'end' || state === 'photo') {
     now += dt
-    if (state === 'menu' || (state === 'guide' && archiveOrigin === 'hub')) {
+    if (state === 'photo' && runs) {
+      const target = runs.me.model.root.position
+      const cx = target.x + sin(photoYaw) * cos(photoPitch) * photoDist
+      const cy = target.y + 1.0 + sin(photoPitch) * photoDist
+      const cz = target.z + cos(photoYaw) * cos(photoPitch) * photoDist
+      cam.fov = 48; cam.updateProjectionMatrix()
+      cam.position.set(cx, cy, cz)
+      cam.lookAt(target.x, target.y + 1.05, target.z)
+      fx.clearRect(0, 0, innerWidth, innerHeight)
+    } else if (state === 'menu' || (state === 'guide' && archiveOrigin === 'hub')) {
       updateMenuCam(dt)
       const vObj = titles[mode * drivers.length + who]
       courseArt.setShowcase(vObj?.root.position, vObj?.root.rotation.y || 0, !!vObj)
@@ -1043,7 +1169,13 @@ function frame(ms) {
 
 drivers.forEach((_, i) => avatar(i))
 resize()
-load(0)
+if (location.hash.startsWith('#challenge=')) {
+  const ch = decodeChallengeCode(location.hash)
+  if (ch) { friendChallenge = ch; mode = ch.mode; gameMode = 1; load(ch.track) }
+  else load(0)
+} else {
+  load(0)
+}
 setMenuStage('hub', { silent: true, instant: true })
 show('loading', false)
 requestAnimationFrame(frame)
@@ -1060,11 +1192,15 @@ if (location.hash === '#qa') {
     tele(s) { runs.me.s = s },
     setGameMode(m) { gameMode = m; choose(who, true); getRecord() },
     setDifficulty(d) { difficulty = d; choose(who, true) },
+    setWeather(w) { weather = w; choose(who, true) },
     setHazards(v) { hazardsOn = !!v; choose(who, true) },
+    enterPhotoMode, exitPhotoMode,
     getCupState() { return cup ? { stage: cup.stage, total: cup.totalStages, finished: cup.finished, standings: cup.getCupStandings() } : null },
     getMedalInfo(t) { return evaluateMedal(t, getMedalTargets(c, mode)) },
     getAchievements() { return [...loadUnlocked()] },
     renderShareCard() { return lastSharePayload ? renderShareCardCanvas(lastSharePayload).width : 0 },
+    encodeChallenge: () => runs ? encodeChallengeCode({ track: index, mode, driver: who, time: runs.elapsed || 90, pts: runs.ghostRec }) : '',
+    decodeChallenge: decodeChallengeCode,
     giveItem(id) { if (runs) { runs.me.rolling = 0; runs.me.item = id } },
     setEnergy(v) { if (runs) runs.me.energy = v },
     setWave(v) { forceWave = v },

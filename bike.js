@@ -8,6 +8,7 @@ const shade=texture(64,128,g=>{
  g.scale(1,2);g.translate(0,-32);g.fillStyle=a;g.fillRect(0,32,64,64)
 })
 const axis=new V(0,1,0),cylinder=new T.CylinderGeometry(1,1,1,10)
+cylinder.userData.shared=true
 function join(m,a,b,r){
  const dir=b.clone().sub(a)
  m.position.copy(a).lerp(b,.5)
@@ -87,6 +88,15 @@ export function vehicle(parent,id,detail=true,mode=0){
   face(p,label,0,.86,-1.08,.311,.232,PI)
  }
  const shield=orb(p,new T.MeshBasicMaterial({color:0x00e9ff,transparent:true,opacity:.22,depthWrite:false}),0,1.55,0,1.48,1.72,1.62)
+ // Sleek dual aero boost light trails for Bike & E-Scooter (matches Kart exhaust flame excitement!)
+ const trailCol=[0x36ff9a,0xff8214,0x3de4ff,0xffc814,0xff3424,0xffca18][id]
+ const trails=[-1,1].map(e=>{
+  const tg=group(p,e*(electric?.24:.18),electric?.54:.64,-1.08)
+  orb(tg,mat(trailCol,true),0,0,-.22,.065,.065,.36)
+  orb(tg,mat(0xffffff,true),0,0,-.09,.042,.042,.20)
+  tg.visible=false
+  return tg
+ })
  // Pass exact seatOffset (seat - 0.63) so head-level VFX (countdown pill, stock ticker, Ha sprites, Mamba 24 badge) NEVER clip rider's head on Bike or Scooter!
  const ultFx=attachUltFx(p,id,seat-.63)
  const legs=[]
@@ -112,6 +122,7 @@ export function vehicle(parent,id,detail=true,mode=0){
   p.position.y=jump;p.rotation.z=-lean*.21
   p.scale.setScalar((id===3&&ult>0)?1.10:1)
   shield.visible=!!protectedNow
+  for(const tr of trails){tr.visible=!!boost||ult>0;tr.scale.z=(ult>0?1.35:.95)+.24*sin(t*48)}
   guy.animate(t,lean,boost,ult>0?1:mood,wave)
   ultFx.update(t,ult,wallGap)
   bars.rotation.y=(road?.steer||0)*1.7

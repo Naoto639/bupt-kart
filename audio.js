@@ -1,4 +1,4 @@
-let ctx,gain,bgmGain,bgmFilter,menuGain,engine,engineSub,volume,subVol,driftSrc,driftFilter,driftGain,on=true,bgmEnabled=true
+let ctx,gain,bgmGain,bgmFilter,menuGain,engine,engineSub,volume,subVol,driftSrc,driftFilter,driftGain,windSrc,windFilter,windGain,on=true,bgmEnabled=true
 let bgmTimer=null,bgmStep=0,bgmRunning=false,bgmFast=false,bgmNight=false,bgmSunset=false
 let menuTimer=null,menuStep=0,menuRunning=false,menuNight=false
 
@@ -30,6 +30,11 @@ export function activate(){
    driftFilter=ctx.createBiquadFilter();driftFilter.type='bandpass';driftFilter.frequency.value=1100;driftFilter.Q.value=1.8
    driftGain=ctx.createGain();driftGain.gain.value=0
    driftSrc.connect(driftFilter).connect(driftGain).connect(gain);driftSrc.start()
+   // Surface texture (brick/grass) + high-speed aerodynamic wind noise bus
+   windSrc=ctx.createBufferSource();windSrc.buffer=buf;windSrc.loop=true
+   windFilter=ctx.createBiquadFilter();windFilter.type='bandpass';windFilter.frequency.value=520;windFilter.Q.value=0.9
+   windGain=ctx.createGain();windGain.gain.value=0
+   windSrc.connect(windFilter).connect(windGain).connect(gain);windSrc.start()
   }
  }
  if(ctx.state==='suspended')ctx.resume()
@@ -88,6 +93,37 @@ export function driftAudio(intensity=0,tier=0){
  const active=on&&intensity>0.05
  driftGain.gain.setTargetAtTime(active?Math.min(.16,.05+intensity*.09):0,now,.04)
  if(active)driftFilter.frequency.setTargetAtTime(920+tier*340+intensity*260,now,.05)
+}
+
+// Surface-aware rumble (brick plazas vs off-road grass vs rain spray) + high-speed wind rush (>100 km/h)!
+export function surfaceAudio(surfaceType='asphalt',speed=0,offRoad=false,rain=false){
+ if(!ctx||!windGain||!windFilter)return
+ const now=ctx.currentTime
+ if(!on||speed<5){windGain.gain.setTargetAtTime(0,now,.06);return}
+ let targetVol=0,freq=520
+ if(offRoad){targetVol=Math.min(.11,.03+speed*.003);freq=680}
+ else if(surfaceType==='brick'){targetVol=Math.min(.065,.015+speed*.0016);freq=340+speed*6}
+ else if(rain){targetVol=Math.min(.075,.02+speed*.0018);freq=1400+speed*14}
+ if(speed>26){targetVol=Math.max(targetVol,Math.min(.085,(speed-25)*.005));freq=Math.max(freq,820+speed*16)}
+ windGain.gain.setTargetAtTime(targetVol,now,.06)
+ windFilter.frequency.setTargetAtTime(freq,now,.07)
+}
+
+// 3-2-1 Countdown Live Engine Revving & Early-Throttle Backfire
+export function revCountdown(throttling,early,mode=0){
+ if(!ctx||!on)return
+ const now=ctx.currentTime
+ if(!throttling||mode===1){volume.gain.setTargetAtTime(0,now,.06);if(subVol)subVol.gain.setTargetAtTime(0,now,.06);return}
+ const base=mode===2?220:(early?88+Math.sin(now*38)*18:105+Math.sin(now*26)*8)
+ engine.type=mode===2?'sine':'triangle'
+ engine.frequency.setTargetAtTime(base,now,.03)
+ volume.gain.setTargetAtTime(early?.14:.11,now,.04)
+ if(engineSub&&subVol){engineSub.frequency.setTargetAtTime(base*.5,now,.04);subVol.gain.setTargetAtTime(.05,now,.04)}
+}
+
+// Mobile Haptic Vibration Helper (gracefully no-ops on desktop / unsupported browsers)
+export function haptic(pattern){
+ try{if(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function')navigator.vibrate(pattern)}catch{}
 }
 
 function tone(freq,t,dur,type='triangle',vol=.32,endFreq=0,dest=null){
@@ -316,7 +352,10 @@ const CUE_SFX={
  kobeWave:[[165,0,.22,'sawtooth',.26,82],[523,.03,.18,'triangle',.22,784]],
  jiaziBell:[[196,0,.95,'sine',.30,194],[392,0,.72,'triangle',.16,390],[588,.02,.52,'sine',.10,584],[784,.04,.35,'sine',.07,780]],
  coin:[[1046,0,.06,'sine',.20,1174],[1568,.045,.12,'triangle',.22,1620]],
- meow:[[780,0,.11,'triangle',.20,1040],[1020,.08,.16,'sine',.22,680]]
+ meow:[[780,0,.11,'triangle',.20,1040],[1020,.08,.16,'sine',.22,680]],
+ whoosh:[[460,0,.18,'sine',.14,160],[920,.02,.14,'triangle',.08,280]],
+ throwLeaf:[[520,0,.09,'triangle',.18,980]],
+ shutter:[[1800,0,.03,'square',.16,600],[1200,.04,.05,'triangle',.14,420]]
 }
 
 export function sound(key){

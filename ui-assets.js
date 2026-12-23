@@ -161,13 +161,36 @@ export function drawMinimap(canvas, baseMap, courseData, runs) {
     g.beginPath(); g.arc(x(v.x), y(v.z), rad, 0, Math.PI * 2)
     g.fillStyle = fill; g.fill(); g.strokeStyle = stroke; g.lineWidth = lw; g.stroke()
   }
+  const arrow = (v, rad, fill, stroke = '#ffffff') => {
+    const px = x(v.x), py = y(v.z), ang = Math.atan2(v.dz, v.dx)
+    g.save(); g.translate(px, py); g.rotate(ang)
+    g.beginPath()
+    g.moveTo(rad * 1.35, 0)
+    g.lineTo(-rad * 0.95, -rad * 0.92)
+    g.lineTo(-rad * 0.45, 0)
+    g.lineTo(-rad * 0.95, rad * 0.92)
+    g.closePath()
+    g.fillStyle = fill; g.fill(); g.strokeStyle = stroke; g.lineWidth = 2.6; g.stroke()
+    g.restore()
+  }
 
-  if (!runs) return dot(courseData.at(0), 11, '#00e5ff', '#ffffff', 3)
+  // Shortcut hints on track
+  if (runs?.shortcuts) {
+    for (const sc of runs.shortcuts) {
+      const sv = courseData.at(sc.type === 'grass' ? (sc.s0 + sc.s1) * 0.5 : sc.s)
+      dot(sv, 6.5, sc.type === 'grass' ? '#36f59e' : '#ffdf28', '#020b1f', 2)
+    }
+  }
+  if (!runs) return arrow(courseData.at(0), 12, '#00e5ff', '#ffffff')
   if (runs.hazards) {
     for (const hz of runs.hazards.list) dot(courseData.at(hz.s), hz.kind === 'bus' ? 10.5 : 7, hz.kind === 'bus' ? '#3b9cff' : '#ffba1a')
+    if (runs.hazards.cat) dot(courseData.at(runs.hazards.cat.s), 7.5, '#ff9a3c', '#ffffff', 2.2)
   }
-  if (runs.ghostPos) dot(courseData.at(runs.ghostPos.s), 10.5, '#d4fbff', '#0f4be6', 2.5)
+  if (runs.shots) for (const sh of runs.shots) if (sh.life > 0) dot(courseData.at(sh.s), 6.5, '#ff4870', '#ffffff', 2)
+  if (runs.drones) for (const dr of runs.drones) if (dr.life > 0) dot(courseData.at(dr.s), 10.5, '#ff2b56', '#ffdf28', 3)
+  if (runs.ghostPos) dot(courseData.at(runs.ghostPos.s), 10.5, runs.ghostIsChallenge ? '#ff64e0' : '#d4fbff', '#0f4be6', 2.5)
   for (const k of [...runs.cars].reverse()) {
-    dot(courseData.at(k.s), k.i ? 8.5 : 14.5, k.i ? '#ff2b56' : '#00e5ff', k.i ? '#020b1f' : '#ffffff', k.i ? 2.5 : 3.5)
+    if (k.i) dot(courseData.at(k.s), 8.5, '#ff2b56', '#020b1f', 2.5)
+    else arrow(courseData.at(k.s), 13.5, '#00e5ff', '#ffffff')
   }
 }

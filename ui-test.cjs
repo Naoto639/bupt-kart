@@ -424,4 +424,35 @@ function makeFakeAudioContext() {
   assert.ok(/id=["']tPedal["']/.test(html) && /id=["']coinHud["']/.test(html), 'index.html missing #tPedal or #coinHud')
   assert.ok(/data-tab=["']3["']/.test(html), 'index.html #arcTabs missing 4th achievements tab')
   console.log('UI-TEST Phase 9 (v1.5) PASSED')
+
+  // === Phase 10 (v1.6): Friend Ghost Challenge Codec, Weather, Photo Mode, Skid Marks, 9 Landmarks & 1.25MB Slim Bundle ===
+  assert.equal(progMod.WEATHERS.length, 3, 'Must define 3 campus weather themes')
+  const samplePts = Array.from({ length: 40 }, (_, i) => [i * 4.2, Math.sin(i * 0.3) * 2.1, Math.cos(i * 0.2) * 0.22, 0])
+  const cCode = progMod.encodeChallengeCode({ track: 1, mode: 2, driver: 3, time: 92.45, pts: samplePts })
+  assert.ok(cCode.length > 20 && cCode.length < 2200, 'Challenge code must be compact URL-safe string')
+  const decoded = progMod.decodeChallengeCode('#challenge=' + cCode)
+  assert.equal(decoded.track, 1)
+  assert.equal(decoded.mode, 2)
+  assert.equal(decoded.driver, 3)
+  assert.ok(Math.abs(decoded.time - 92.45) < 0.02, 'Decoded challenge time mismatch: ' + decoded.time)
+  assert.equal(decoded.challenge, true)
+  assert.ok(decoded.pts.length >= 20, 'Decoded challenge points missing')
+  // Skid mark & slipstream VFX + dispose
+  vfx.addSkid(0, 0, 0, 0, 1, 1, 0, 0, 0.64)
+  vfx.emitSlipstream(0, 0, 0, 0, 1, 1, 0, true)
+  assert.ok(vfx.skidCount >= 2, '3D ground skid marks must populate ring buffer')
+  vfx.dispose()
+  // New v1.6 handcrafted landmarks & audio cues
+  for (const fn of ['buildJiaoSan', 'buildFutureLibrary', 'buildBuptGym']) {
+    assert.equal(typeof lmMod[fn], 'function', 'landmarks.js must export ' + fn)
+  }
+  for (const fn of ['surfaceAudio', 'revCountdown', 'haptic']) {
+    assert.equal(typeof audioMod[fn], 'function', 'audio.js must export ' + fn)
+  }
+  for (const k of ['whoosh', 'throwLeaf', 'shutter']) audioMod.sound(k)
+  for (const id of ['weather', 'challengeBanner', 'photoBar', 'photoFilter', 'photoSnap', 'photoExit']) {
+    assert.ok(new RegExp(`id=["']${id}["']`).test(html), 'Missing v1.6 DOM id in index.html: #' + id)
+  }
+  assert.ok(builtSizeMb < 2.0, 'Compressed road textures must slim single-file bundle under 2.0 MB, got ' + builtSizeMb.toFixed(2) + ' MB')
+  console.log('UI-TEST Phase 10 (v1.6) PASSED | Slim bundle:', builtSizeMb.toFixed(2), 'MB')
 })().catch(e => { console.error(e); process.exit(1) })
