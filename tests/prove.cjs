@@ -631,6 +631,117 @@ function rectsOverlap(a, b, pad = -0.5) {
     assert.equal(v16Check.afterPhotoState, 'pause')
     console.log('V16_CHECK PASSED:', JSON.stringify(v16Check))
 
+    // 6e. Verify v1.7 features: Remodeled 3 BUPT Vehicles, Startup Loading Shutter Cut-In, Zero-Overlap Race Cut-In across all 4 viewports & real non-#qa async boot!
+    await p.setViewportSize({ width: 1280, height: 720 })
+    // 1) Startup loading progress + Cut-in slash visual preview
+    await p.evaluate(() => { qa.home(); qa.load(0); qa.previewLoading(68, '03 // 构建西土城与沙河实景赛道') })
+    const ldMid = await p.evaluate(() => qa.getLoadingState())
+    assert.equal(ldMid.off, false); assert.equal(ldMid.pct, '68%')
+    await snap(p, 'loading_progress.png')
+    await p.evaluate(() => qa.previewLoading(100, 'READY // 全员就位', 'cutin'))
+    const ldCut = await p.evaluate(() => qa.getLoadingState())
+    assert.equal(ldCut.cutin, true)
+    await snap(p, 'loading_cutin.png')
+    await p.evaluate(() => qa.previewLoading(100, '', 'hide'))
+
+    // 2) Machine showcase captures for all 3 remodeled vehicles + Meituan E-Scooter rack check
+    const vehChecks = []
+    for (const [vIdx, drvIdx, shotName] of [
+      [0, 0, 'veh_kart_hongyan.png'],
+      [1, 2, 'veh_bike_campus.png'],
+      [2, 0, 'veh_scooter_ev.png'],
+      [2, 3, 'veh_scooter_meituan.png']
+    ]) {
+      await p.evaluate(([vi, di]) => {
+        qa.home(); qa.load(0); qa.choose(di)
+        document.querySelectorAll('#vehicles button')[vi].click()
+        qa.setStage('machine', true)
+      }, [vIdx, drvIdx])
+      await p.waitForTimeout(160)
+      await snap(p, shotName)
+      const chassisMeshCount = await p.evaluate(() => {
+        qa.start()
+        const bodySet = new Set()
+        qa.r.me.model.guy.body.traverse(o => bodySet.add(o))
+        let count = 0
+        qa.r.me.model.p.traverse(o => { if (o.isMesh && !bodySet.has(o)) count++ })
+        return count
+      })
+      vehChecks.push({ vIdx, drvIdx, chassisMeshCount })
+      assert.ok(chassisMeshCount >= 28, `Remodeled vehicle mode=${vIdx} driver=${drvIdx} must have rich chassis detail (>=28 meshes), got ${chassisMeshCount}`)
+    }
+
+    // 3) Zero-Overlap Race-Entry Cut-In across ALL 4 viewports (1280x720, 900x540, 844x390, 375x667) + clean exit before 1.75s window!
+    for (const [vw, vh, shot] of [
+      [1280, 720, 'cutin_desktop.png'],
+      [900, 540, null],
+      [844, 390, 'cutin_mobile_landscape.png'],
+      [375, 667, 'cutin_mobile_portrait.png']
+    ]) {
+      await p.setViewportSize({ width: vw, height: vh })
+      await p.evaluate(() => {
+        qa.home(); qa.load(0); qa.setGameMode(0); qa.choose(3)
+        document.querySelectorAll('#vehicles button')[2].click()
+        qa.start(); qa.sim(0.35, {}); qa.syncHud()
+      })
+      await p.waitForTimeout(80)
+      const ci = await p.evaluate(() => {
+        const rect = id => {
+          const el = document.getElementById(id)
+          if (!el || el.classList.contains('off') || getComputedStyle(el).display === 'none') return null
+          const r = el.getBoundingClientRect()
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
+        }
+        return {
+          st: qa.getCutInState(),
+          cutIn: rect('raceCutIn'),
+          launch: rect('launchCue'),
+          grid: rect('gridIntro'),
+          topBar: rect('topBar'),
+          tAuto: rect('tAuto')
+        }
+      })
+      assert.equal(ci.st.state, 'in', `Cut-in must be active at count=2.65 on ${vw}x${vh}`)
+      assert.equal(ci.st.off, false)
+      assert.equal(ci.st.hudActive, true)
+      assert.equal(ci.st.imgReady, true, 'Cut-in 3D driver portrait must be populated')
+      assert.ok(ci.cutIn && ci.launch, `Missing cutIn/launch box on ${vw}x${vh}`)
+      assert.ok(!rectsOverlap(ci.cutIn, ci.launch, 0), `Cut-in overlapped #launchCue on ${vw}x${vh}: ${JSON.stringify(ci.cutIn)} vs ${JSON.stringify(ci.launch)}`)
+      if (ci.grid) assert.ok(!rectsOverlap(ci.cutIn, ci.grid, 0), `Cut-in overlapped #gridIntro on ${vw}x${vh}: ${JSON.stringify(ci.cutIn)} vs ${JSON.stringify(ci.grid)}`)
+      if (ci.topBar) assert.ok(!rectsOverlap(ci.cutIn, ci.topBar, 0), `Cut-in overlapped #topBar on ${vw}x${vh}: ${JSON.stringify(ci.cutIn)} vs ${JSON.stringify(ci.topBar)}`)
+      if (ci.tAuto) assert.ok(!rectsOverlap(ci.cutIn, ci.tAuto, 0), `Cut-in overlapped #tAuto on ${vw}x${vh}: ${JSON.stringify(ci.cutIn)} vs ${JSON.stringify(ci.tAuto)}`)
+      if (shot) await snap(p, shot)
+      // Advance past 1.80s exit threshold -> Cut-in must completely vacate before 1.75s launch window!
+      await p.evaluate(() => { qa.sim(1.05, {}); qa.syncHud() })
+      const ciAfter = await p.evaluate(() => qa.getCutInState())
+      assert.equal(ciAfter.state, 'off', `Cut-in must exit by count=1.60 on ${vw}x${vh}`)
+      assert.equal(ciAfter.off, true)
+      assert.equal(ciAfter.hudActive, false)
+    }
+    await p.setViewportSize({ width: 1280, height: 720 })
+
+    // 4) Real non-#qa startup link boot flow (async staged loading -> 100% Cut-in -> shutter reveal -> live menu)
+    const pBoot = await b.newPage({ viewport: { width: 1280, height: 720 } })
+    const bootErrors = []
+    pBoot.on('pageerror', e => bootErrors.push('BOOT_PAGEERROR: ' + e.message))
+    pBoot.on('request', req => { if (/^https?:/i.test(req.url())) bootErrors.push('BOOT_REMOTE_REQ: ' + req.url()) })
+    try {
+      await pBoot.goto(pathToFileURL(path.join(ROOT, '北邮飞车.html')).href)
+      await pBoot.waitForFunction(() => document.getElementById('loading').classList.contains('off') && !document.getElementById('menu').classList.contains('off'), { timeout: 15000 })
+      const bootFinal = await pBoot.evaluate(() => ({
+        pct: document.getElementById('loadPct').textContent,
+        menuVisible: !document.getElementById('menu').classList.contains('off'),
+        avatarsOk: [...document.querySelectorAll('#choose img')].every(img => img.src && img.src.startsWith('data:image/'))
+      }))
+      assert.equal(bootFinal.pct, '100%')
+      assert.equal(bootFinal.menuVisible, true)
+      assert.equal(bootFinal.avatarsOk, true, 'All 6 driver 3D avatars must finish rendering during async boot')
+      assert.deepEqual(bootErrors, [], 'Real startup boot errors: ' + JSON.stringify(bootErrors))
+      console.log('V17_CHECK PASSED:', JSON.stringify({ vehChecks, bootFinal }))
+    } finally {
+      await pBoot.close()
+    }
+
     // 7. Capture Night Reverse Track menu + live race shots
     for (const [ci, di, vi, ts, mShot, rShot] of [
       [2, 5, 0, 150, 'night_xitucheng_menu.png', 'night_xitucheng_race.png'],

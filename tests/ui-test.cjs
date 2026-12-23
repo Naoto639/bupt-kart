@@ -457,4 +457,35 @@ function makeFakeAudioContext() {
   }
   assert.ok(builtSizeMb < 2.0, 'Compressed road textures must slim single-file bundle under 2.0 MB, got ' + builtSizeMb.toFixed(2) + ' MB')
   console.log('UI-TEST Phase 10 (v1.6) PASSED | Slim bundle:', builtSizeMb.toFixed(2), 'MB')
+
+  // === Phase 11 (v1.7): BUPT Remodeled Vehicles, Startup Loading Shutter Cut-In & Zero-Wait Race Cut-In ===
+  for (const id of [
+    'loadTop', 'loadBot', 'loadSeam', 'loadSeamLit', 'loadCutBanner', 'loadPanel', 'loadSegs', 'loadPct', 'loadPhase',
+    'raceCutIn', 'ciNumBg', 'ciImg', 'ciKicker', 'ciName', 'ciLine', 'ciTrack', 'ciMode'
+  ]) {
+    assert.ok(new RegExp(`id=["']${id}["']`).test(html), 'Missing v1.7 DOM id in index.html: #' + id)
+  }
+  assert.ok(!/#raceCutIn[^{]*\{[^}]*backdrop-filter/i.test(css), '#raceCutIn must NOT use backdrop-filter')
+  // Verify 3-beat countdown camera sweep progression + reducedMotion instant exit
+  const beatCam = makeCam()
+  const b1 = camMod.applyCountdownSweep(beatCam, { count: 2.7, me: fakeMe }, cSweep, 0, false, false)
+  const p1 = beatCam.position.toArray()
+  const b2 = camMod.applyCountdownSweep(beatCam, { count: 1.95, me: fakeMe }, cSweep, 0, false, false)
+  const b3 = camMod.applyCountdownSweep(beatCam, { count: 1.35, me: fakeMe }, cSweep, 0, false, false)
+  const p3 = beatCam.position.toArray()
+  const bEnd = camMod.applyCountdownSweep(beatCam, { count: 0.9, me: fakeMe }, cSweep, 0, false, false)
+  const bRm = camMod.applyCountdownSweep(beatCam, { count: 2.7, me: fakeMe }, cSweep, 0, false, true)
+  assert.equal(b1.beat, 1); assert.equal(b2.beat, 2); assert.equal(b3.beat, 3)
+  assert.equal(bEnd.sweeping, false); assert.equal(bRm.sweeping, false)
+  const camTravel = Math.hypot(p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2])
+  assert.ok(camTravel > 2.5, 'Multi-beat countdown sweep must travel cleanly across hero angles, got ' + camTravel.toFixed(2))
+  // Verify menuCam.kickFov & new Cut-in SFX cues
+  mc.kickFov(9)
+  const afterKick = mc.update(cam0, 0.016, 4.0, { c: c0, index: 0, who: 0, mode: 0, vehicleObj: veh0, portrait: false, stage: 'hub', selectedAt: 1.0, forceWave: null, reducedMotion: false })
+  assert.ok(Number.isFinite(afterKick.fov))
+  const preCutOsc = createdOsc.length
+  audioMod.sound('shutterReveal')
+  audioMod.sound('cutInSlash')
+  assert.ok(createdOsc.length > preCutOsc + 4, 'shutterReveal and cutInSlash SFX must synthesize oscillators')
+  console.log('UI-TEST Phase 11 (v1.7) PASSED | Multi-beat travel:', camTravel.toFixed(2), 'm')
 })().catch(e => { console.error(e); process.exit(1) })

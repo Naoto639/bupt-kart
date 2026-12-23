@@ -19,6 +19,7 @@ export function createMenuCamera() {
 
   return {
     snap() { needsSnap = true },
+    kickFov(extra = 9) { curFov = Math.min(72, curFov + extra) },
 
     update(cam, dt, now, ctx) {
       const {
@@ -96,19 +97,53 @@ export function createMenuCamera() {
 }
 
 export function applyCountdownSweep(cam, runs, c, mode = 0, portrait = false, reducedMotion = false) {
-  if (reducedMotion || !runs || runs.count <= 1.25) return { sweeping: false, progress: 1 }
+  if (reducedMotion || !runs || runs.count <= 1.05) return { sweeping: false, progress: 1, beat: 0 }
   const k = runs.me
-  const p = clamp((3.0 - runs.count) / 1.75, 0, 1)
-  const t = 1 - Math.pow(1 - p, 3)
   const rise = mode ? 0.47 : 0
-  const sp = c.at(k.s + 4.4, k.d - 2.8), ep = c.at(k.s - 5.7, k.d * 0.88)
-  const sl = c.at(k.s + 0.4, k.d), el = c.at(k.s + 5.0, k.d * 0.77)
+  const endPos = c.at(k.s - 5.7, k.d * 0.88)
+  const endLook = c.at(k.s + 5.0, k.d * 0.77)
+  const endFov = portrait ? 76 : 60
 
-  cam.fov = mix(portrait ? 66 : 52, portrait ? 76 : 60, t)
+  let pos, look, fov, beat, progress
+  if (runs.count > 2.18) {
+    // Beat 1 (3.00 -> 2.18): Low-angle front-3/4 hero close-up showcasing remodeled vehicle nose/basket/headlamp
+    const p = clamp((3.0 - runs.count) / 0.82, 0, 1)
+    const t = smoothstep(p)
+    const p0 = c.at(k.s + 2.85, k.d - 1.95), p1 = c.at(k.s + 1.55, k.d - 2.65)
+    const l0 = c.at(k.s + 0.35, k.d), l1 = c.at(k.s + 0.05, k.d)
+    pos = [mix(p0.x, p1.x, t), mix(p0.y + 0.86 + rise * 0.45, p1.y + 1.36 + rise * 0.65, t), mix(p0.z, p1.z, t)]
+    look = [mix(l0.x, l1.x, t), mix(l0.y + 0.90 + rise * 0.55, l1.y + 1.12 + rise * 0.72, t), mix(l0.z, l1.z, t)]
+    fov = mix(portrait ? 56 : 44, portrait ? 59 : 47, t)
+    beat = 1
+    progress = p * 0.42
+  } else if (runs.count > 1.72) {
+    // Beat 2 (2.18 -> 1.72): Dynamic flank arc sweep around vehicle side as Cut-In slashes out
+    const p = clamp((2.18 - runs.count) / 0.46, 0, 1)
+    const t = smoothstep(p)
+    const p0 = c.at(k.s + 1.55, k.d - 2.65), p1 = c.at(k.s - 2.35, k.d - 2.35)
+    const l0 = c.at(k.s + 0.05, k.d), l1 = c.at(k.s + 1.85, k.d * 0.9)
+    pos = [mix(p0.x, p1.x, t), mix(p0.y + 1.36 + rise * 0.65, p1.y + 2.18 + rise * 0.85, t), mix(p0.z, p1.z, t)]
+    look = [mix(l0.x, l1.x, t), mix(l0.y + 1.12 + rise * 0.72, l1.y + 1.05 + rise * 0.88, t), mix(l0.z, l1.z, t)]
+    fov = mix(portrait ? 59 : 47, portrait ? 68 : 54, t)
+    beat = 2
+    progress = 0.42 + p * 0.24
+  } else {
+    // Beat 3 (1.72 -> 1.05): Cubic-ease snap directly into exact chase() tail pose before "1 -> GO!"
+    const p = clamp((1.72 - runs.count) / 0.67, 0, 1)
+    const t = 1 - Math.pow(1 - p, 3)
+    const p0 = c.at(k.s - 2.35, k.d - 2.35), l0 = c.at(k.s + 1.85, k.d * 0.9)
+    pos = [mix(p0.x, endPos.x, t), mix(p0.y + 2.18 + rise * 0.85, endPos.y + 3.10 + rise, t), mix(p0.z, endPos.z, t)]
+    look = [mix(l0.x, endLook.x, t), mix(l0.y + 1.05 + rise * 0.88, endLook.y + 0.97 + rise, t), mix(l0.z, endLook.z, t)]
+    fov = mix(portrait ? 68 : 54, endFov, t)
+    beat = 3
+    progress = 0.66 + p * 0.34
+  }
+
+  cam.fov = fov
   cam.updateProjectionMatrix()
-  cam.position.set(mix(sp.x, ep.x, t), mix(sp.y + 1.68 + rise * 0.6, ep.y + 3.10 + rise, t), mix(sp.z, ep.z, t))
-  cam.lookAt(mix(sl.x, el.x, t), mix(sl.y + 1.15 + rise * 0.5, el.y + 0.97 + rise, t), mix(sl.z, el.z, t))
-  return { sweeping: true, progress: t }
+  cam.position.set(pos[0], pos[1], pos[2])
+  cam.lookAt(look[0], look[1], look[2])
+  return { sweeping: true, progress, beat }
 }
 
 export function updatePodiumCam(cam, k, c, _now, elapsedEnd = 0, portrait = false, reducedMotion = false, multiPodium = false, anchor = null) {

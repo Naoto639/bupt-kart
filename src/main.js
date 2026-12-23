@@ -31,6 +31,15 @@ const coarseQuery = matchMedia('(pointer:coarse)')
 const isReducedMotion = () => reducedMotionQuery.matches
 const driverShouts = new Set(driverMeta.map(d => d.shout))
 const ULT_DURS = [3.6, 3.8, 4.2, 4.4, 3.8, 4.0]
+const VEH_CUTIN_NAMES = ['鸿雁方程式卡丁', '潮改校园单车', '潮改复古小电驴']
+const CUTIN_LINES = [
+  '弯道笑到起飞，银杏大道见真章',
+  '直道极速天花板，谁才是真奶龙',
+  '前方路障与对手，一键全部 P 掉',
+  '黄袍加身拼好饭，准时极速必达',
+  '小绳头追尾警告，僵硬飞跃过弯',
+  '紫金 24 号爆发，曼巴时刻降临'
+]
 const WATERMARKS = {
   hub: ['BUPT KART', 'CAMPUS GRAND PRIX'],
   driver: ['DRIVER', 'SELECT YOUR RACER'],
@@ -45,11 +54,14 @@ let state = 'menu', menuStage = 'hub', archiveOrigin = 'hub', archiveTab = 0, hu
 let runs, world, c, courseArt, track, view = 0, now = 1, last = performance.now()
 let keys = {}, messageTime = 0, best = 0, ratio = 1
 let fx = $('fx').getContext('2d'), envs = [], titles = [], text = '', portrait = false
-let avatarUrls = [], forceWave = null, finishTimer = 0, confetti = []
+let avatarUrls = [], cutInUrls = [], forceWave = null, finishTimer = 0, confetti = []
 let autoGas = coarseQuery.matches, gpPrev = { item: false, ult: false, view: false, pause: false, horn: false }, gpRear = false
-let selectedAt = 0, prevUltActive = false, ultRibbonTimer = 0
+let selectedAt = 0, prevUltActive = false, ultRibbonTimer = 0, cutInState = 'off', switchingTrack = false
 let userGestured = false, endElapsed = 0, deltaTimer = 0, prevLapCount = 0, lastSharePayload = null
 let lastMenuCamState = { stage: 'hub', pos: [0, 0, 0], look: [0, 0, 0], fov: 49 }
+const loadSegNodes = [...$('loadSegs').children]
+const nextFrame = () => new Promise(r => requestAnimationFrame(r))
+const waitMs = ms => new Promise(r => setTimeout(r, ms))
 
 const drivers = driverMeta.map(d => d.id)
 const vehicleBtns = [...$('vehicles').children]
@@ -106,6 +118,66 @@ function avatar(id) {
   $(drivers[id]).querySelector('img').src = avatarUrls[id]
 }
 
+function ensureCutInPortrait(id) {
+  if (cutInUrls[id]) return cutInUrls[id]
+  const a = new T.Scene()
+  kart(a, id, true)
+  a.add(new T.HemisphereLight(0xdcf5ff, 0x0b265c, 2.2))
+  const key = new T.DirectionalLight(0xffffff, 2.35)
+  key.position.set(2.8, 4.4, 3.6)
+  const rim = new T.DirectionalLight(0x00eeff, 3.1)
+  rim.position.set(-3.2, 2.8, -1.8)
+  a.add(key, rim)
+  const cc = new T.PerspectiveCamera([23, 28, 27, 30, 28, 27][id], 320 / 180, 0.1, 12)
+  cc.position.set(0.84, 1.98, 2.66)
+  cc.lookAt(0.04, [1.88, 1.75, 2.00, 2.02, 1.92, 1.95][id], 0.10)
+  a.background = new T.Color(0x06194a)
+  renderer.setPixelRatio(1)
+  renderer.setSize(320, 180, false)
+  renderer.render(a, cc)
+  cutInUrls[id] = renderer.domElement.toDataURL()
+  renderer.setPixelRatio(ratio)
+  renderer.setSize(innerWidth, innerHeight, false)
+  return cutInUrls[id]
+}
+
+function setLoadingProgress(pct, phaseTxt) {
+  const p = clamp(Math.round(pct), 0, 100)
+  const lit = Math.round((p / 100) * loadSegNodes.length)
+  loadSegNodes.forEach((n, idx) => n.classList.toggle('on', idx < lit))
+  $('loadPct').textContent = String(p).padStart(2, '0') + '%'
+  if (phaseTxt) $('loadPhase').textContent = phaseTxt
+  const seam = $('loadSeamLit')
+  if (seam) seam.style.strokeDashoffset = (106 * (1 - p / 100)).toFixed(1)
+}
+
+function prepareRaceCutIn(kickerMode) {
+  const d = driverMeta[who]
+  $('ciImg').src = ensureCutInPortrait(who) || avatarUrls[who] || ''
+  $('ciNumBg').textContent = d.num
+  $('ciKicker').textContent = d.num + ' // ' + (VEH_CUTIN_NAMES[mode] || vehicleMeta[mode].name)
+  $('ciName').textContent = d.name
+  $('ciLine').textContent = CUTIN_LINES[who] || d.skill
+  $('ciTrack').textContent = campusCode(c)
+  $('ciMode').textContent = kickerMode
+}
+
+function syncRaceCutIn(countVal) {
+  const el = $('raceCutIn'), hudEl = $('hud')
+  const next = countVal > 1.96 ? 'in' : countVal > 1.80 ? 'out' : 'off'
+  if (next === cutInState) return
+  cutInState = next
+  if (next === 'off') {
+    el.classList.add('off')
+    el.classList.remove('in', 'out')
+    hudEl.classList.remove('cutin-active')
+  } else {
+    el.classList.remove('off', next === 'in' ? 'out' : 'in')
+    el.classList.add(next)
+    hudEl.classList.toggle('cutin-active', next === 'in' || countVal > 1.90)
+  }
+}
+
 function getRecord() {
   const recMode = gameMode === 2 ? 0 : gameMode
   best = loadRecord(index, recMode, mode)
@@ -150,6 +222,10 @@ function resetRunUi() {
   confetti = []
   prevUltActive = false
   ultRibbonTimer = 0
+  cutInState = 'off'
+  $('raceCutIn').classList.add('off')
+  $('raceCutIn').classList.remove('in', 'out')
+  $('hud').classList.remove('cutin-active')
   $('ultRibbon').classList.remove('show')
   $('ultAura').classList.remove('on')
   $('draftBar').classList.remove('on', 'bus')
@@ -440,6 +516,8 @@ function updateHudTelemetry(k, dt) {
   $('ultTxt').textContent = active ? ('生效中 ' + k.ult.toFixed(1) + 's') : ready ? '大招就绪 [Q]' : ('大招 ' + Math.floor(k.energy) + '%')
 
   $('big').textContent = runs.count > 0 ? Math.ceil(runs.count) : t < 0.72 ? 'GO!' : ''
+  syncRaceCutIn(runs.count)
+  if (cutInState === 'out' && runs.count <= 1.92) $('hud').classList.remove('cutin-active')
   const showLaunch = runs.count > 0
   show('launchCue', showLaunch)
   if (showLaunch) {
@@ -560,11 +638,13 @@ function start(continueCup = false) {
     `<div class="gi-kicker">${campusCode(c)} // ${kickerMode}</div>` +
     `<div class="gi-name">${cleanLabel(c.name)}</div>` +
     `<div class="gi-meta">${cleanLabel(c.title)} / ${c.laps} 圈</div>`
+  prepareRaceCutIn(kickerMode)
   cam.fov = 60
   show('menu', false); show('hud', true); show('radarWrap', true); show('pause', true); show('campusClock', false)
   $('tools').classList.add('in-race')
   show('cornerWarn', false); show('missileWarn', false)
-  triggerWipe()
+  syncRaceCutIn(runs.count)
+  sound('cutInSlash')
   sound('tick')
   last = performance.now()
 }
@@ -867,11 +947,33 @@ function result() {
   })
 }
 
-function switchCourse(direction = 1) {
-  if (state !== 'menu') return
+async function switchCourse(direction = 1) {
+  if (state !== 'menu' || switchingTrack) return
+  const nextIdx = wrap(index + direction, courseDefs.length)
   playUi('uiNav')
   menuFx.pulse(0.35, 0.5)
-  load(wrap(index + direction, courseDefs.length))
+  if (envs[nextIdx] || location.hash === '#qa' || isReducedMotion()) {
+    load(nextIdx)
+    return
+  }
+  switchingTrack = true
+  const ld = $('loading'), targetName = cleanLabel(courseDefs[nextIdx].name)
+  ld.classList.remove('cutin', 'reveal', 'off')
+  ld.classList.add('compact')
+  setLoadingProgress(36, 'LOADING // ' + targetName)
+  await nextFrame()
+  await nextFrame()
+  load(nextIdx)
+  setLoadingProgress(100, 'READY // ' + targetName)
+  renderer.render(world, cam)
+  await nextFrame()
+  ld.classList.add('reveal')
+  menuCam.kickFov(6)
+  sound('shutterReveal')
+  await waitMs(460)
+  ld.classList.remove('compact', 'reveal')
+  show('loading', false)
+  switchingTrack = false
 }
 
 function audioIcon(on) {
@@ -1167,18 +1269,76 @@ function frame(ms) {
   requestAnimationFrame(frame)
 }
 
-drivers.forEach((_, i) => avatar(i))
-resize()
-if (location.hash.startsWith('#challenge=')) {
-  const ch = decodeChallengeCode(location.hash)
-  if (ch) { friendChallenge = ch; mode = ch.mode; gameMode = 1; load(ch.track) }
-  else load(0)
-} else {
+function initChallengeOrDefault() {
+  if (location.hash.startsWith('#challenge=')) {
+    const ch = decodeChallengeCode(location.hash)
+    if (ch) { friendChallenge = ch; mode = ch.mode; gameMode = 1; load(ch.track); return }
+  }
   load(0)
 }
-setMenuStage('hub', { silent: true, instant: true })
-show('loading', false)
-requestAnimationFrame(frame)
+
+async function boot() {
+  if (location.hash === '#qa') {
+    drivers.forEach((_, i) => avatar(i))
+    resize()
+    ensureCutInPortrait(0)
+    initChallengeOrDefault()
+    setMenuStage('hub', { silent: true, instant: true })
+    setLoadingProgress(100, 'READY // 系统就绪')
+    show('loading', false)
+    requestAnimationFrame(frame)
+    return
+  }
+
+  const bootStart = performance.now()
+  setLoadingProgress(8, '01 // 启动北邮双校区引擎')
+  await nextFrame()
+
+  for (let i = 0; i < drivers.length; i += 2) {
+    avatar(i)
+    if (i + 1 < drivers.length) avatar(i + 1)
+    setLoadingProgress(18 + ((i + 2) / drivers.length) * 30, '01 // 装填车手 3D 档案')
+    await nextFrame()
+  }
+
+  resize()
+  setLoadingProgress(56, '02 // 整备北邮潮改三载具与特写镜头')
+  ensureCutInPortrait(0)
+  await nextFrame()
+
+  setLoadingProgress(74, '03 // 构建西土城与沙河实景赛道')
+  await nextFrame()
+  initChallengeOrDefault()
+  setMenuStage('hub', { silent: true, instant: true })
+
+  setLoadingProgress(94, '04 // 校准地标光照与车载遥测')
+  updateMenuCam(0.016)
+  renderer.render(world, cam)
+  await nextFrame()
+
+  const minMs = isReducedMotion() ? 0 : 400
+  const remain = minMs - (performance.now() - bootStart)
+  if (remain > 16) await waitMs(remain)
+
+  setLoadingProgress(100, 'READY // 全员就位')
+  requestAnimationFrame(frame)
+
+  const ld = $('loading')
+  if (isReducedMotion()) {
+    show('loading', false)
+    return
+  }
+  ld.classList.add('cutin')
+  await waitMs(220)
+  ld.classList.add('reveal')
+  menuCam.kickFov(9)
+  if (userGestured) sound('shutterReveal')
+  await waitMs(520)
+  ld.classList.remove('cutin', 'reveal', 'compact')
+  show('loading', false)
+}
+
+boot()
 
 if (location.hash === '#qa') {
   window.qa = {
@@ -1209,6 +1369,28 @@ if (location.hash === '#qa') {
     getMenuCamState() { return lastMenuCamState },
     getRaceCamState() { return { pos: cam.position.toArray(), fov: cam.fov } },
     getKeys() { return { ...keys } },
+    getCutInState() {
+      return {
+        state: cutInState,
+        off: $('raceCutIn').classList.contains('off'),
+        hudActive: $('hud').classList.contains('cutin-active'),
+        imgReady: !!$('ciImg').src,
+        kicker: $('ciKicker').textContent,
+        name: $('ciName').textContent
+      }
+    },
+    previewLoading(pct = 65, phaseTxt = '03 // 构建西土城与沙河实景赛道', modeFlag = '') {
+      const ld = $('loading')
+      ld.classList.remove('off', 'cutin', 'reveal', 'compact')
+      setLoadingProgress(pct, phaseTxt)
+      if (modeFlag === 'cutin') ld.classList.add('cutin')
+      else if (modeFlag === 'reveal') ld.classList.add('cutin', 'reveal')
+      else if (modeFlag === 'hide') ld.classList.add('off')
+    },
+    getLoadingState() {
+      const ld = $('loading')
+      return { off: ld.classList.contains('off'), cutin: ld.classList.contains('cutin'), reveal: ld.classList.contains('reveal'), pct: $('loadPct').textContent, phase: $('loadPhase').textContent }
+    },
     syncHud() { if (runs) hud(0.016) },
     openGuide,
     useUlt() { runs?.useUlt() },
