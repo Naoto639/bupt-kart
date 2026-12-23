@@ -1,7 +1,7 @@
-import {paving} from './paving'
-import colorMap from './diff.jpg'
-import normal from './nor_gl.jpg'
-import {T,PI,cos,sin,abs,max,group,box,cyl,mat,texture,face,sign,instancer} from './engine'
+import {paving} from '../core/paving'
+import colorMap from '../../assets/diff.jpg'
+import normal from '../../assets/nor_gl.jpg'
+import {T,PI,cos,sin,abs,max,group,box,cyl,mat,texture,face,sign,instancer} from '../core/engine'
 import {getShortcuts,buildShortcutVisuals} from './hazards'
 
 const buptBlue=0x0b2d6b,buptGold=0xffdf28,buptCyan=0x1688e5

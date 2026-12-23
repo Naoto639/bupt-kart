@@ -38,6 +38,25 @@
 - **三类载具双校区全开放**：卡丁车、校园单车（带前车筐与车铃）、电动车，均沿用车手配色与编号。
 - **北邮混合路面与悬挂联动**：校园柏油主路 + 主楼/图书馆广场红灰地砖 + 校内高频路口实体黄黑橡胶减速带与井盖。
 
+## 目录结构
+
+```text
+bupt-kart/
+├── assets/          # 校园路网数据、路面贴图与人脸采样
+├── docs/            # GitHub Pages 在线发布产物 (docs/index.html)
+├── scripts/         # 单文件构建打包脚本 (scripts/build.cjs)
+├── src/
+│   ├── index.html   # 页面骨架与 UI 样式
+│   ├── main.js      # 主入口、状态机、菜单与 HUD 交互
+│   ├── audio/       # Web Audio 三曲风合成配乐与触感音效
+│   ├── core/        # 引擎曲线、高程路面、悬挂、竞速物理与 3D 粒子胎痕
+│   ├── entities/    # 6 位车手精雕模型与三类载具
+│   ├── world/       # 双校区场景、9 座精雕地标、天气、活体机关与校园观众
+│   └── ui/          # 雷达、3D 运镜、杯赛/奖牌、幽灵挑战链接、成就与 QR 编码
+├── tests/           # 单元测试、路面回归、零遮挡审查与 Playwright 端到端测试
+└── 北邮飞车.html     # 开箱即玩的离线单文件完整版 (~1.25 MB)
+```
+
 ## 本地构建与自动化验证
 
 ```powershell
@@ -50,4 +69,4 @@ pnpm test
 
 - 引擎改造自 [`pei711/xmu-kart`](https://github.com/pei711/xmu-kart)（MIT License），渲染使用 Three.js（MIT License，见 `THREE-LICENSE.txt`）。
 - 校园地理路网、建筑与湖岸轮廓数据 © OpenStreetMap contributors，按 ODbL 1.0 提供。
-- 路面法线贴图与天空 HDR 源自 Poly Haven（CC0）。
+- 路面基础贴图与法线源自 Poly Haven（CC0）。

@@ -1,8 +1,9 @@
-const assert=require('node:assert/strict')
+const assert=require('node:assert/strict'),path=require('node:path')
 const esbuild=require('esbuild')
+const ROOT=path.resolve(__dirname,'..')
 
 const built=esbuild.buildSync({
- stdin:{contents:"export {course,T} from './engine';export {paving} from './paving';export {suspension} from './suspension'",resolveDir:__dirname},
+ stdin:{contents:"export {course,T} from './src/core/engine';export {paving} from './src/core/paving';export {suspension} from './src/core/suspension'",resolveDir:ROOT},
  bundle:true,write:false,format:'esm'
 })
 

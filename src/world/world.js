@@ -1,8 +1,8 @@
 import {Reflector} from 'three/addons/objects/Reflector.js'
-import {T,V,PI,tau,cos,sin,atan2,hypot,min,max,abs,clamp,random as R,reset,group,box,orb,cyl,mesh,mat,texture,face,floor,sign,instancer,maps} from './engine'
+import {T,V,PI,tau,cos,sin,atan2,hypot,min,max,abs,clamp,random as R,reset,group,box,orb,cyl,mesh,mat,texture,face,floor,sign,instancer,maps} from '../core/engine'
 import {createSkyMaterial,bakeCampusShade,applyShadeToMaterial,createFoliageBaker} from './campus-art'
 import {createFacadeMaterials,masonryBox,buildWestGate,buildJiaoYi,buildShaheLibrary,buildJiaziBell,buildMaoPlaza,buildShaheSouthGate,buildJiaoSan,buildFutureLibrary,buildBuptGym} from './landmarks'
-import {encodeQr} from './qr'
+import {encodeQr} from '../ui/qr'
 import {buildCampusLife} from './campus-life'
 
 function stadium(p,x,z,w,d,angle=0){

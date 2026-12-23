@@ -1,7 +1,7 @@
-import {T,V,PI,tau,sin,cos,abs,max,min,mix,clamp,mesh,orb,box,group,texture} from './engine'
+import {T,V,PI,tau,sin,cos,abs,max,min,mix,clamp,mesh,orb,box,group,texture} from '../core/engine'
 
 import {bell,sqrt,profile,surface,sweep,paint,complexion} from './character'
-import samples from './doujie.rgb'
+import samples from '../../assets/doujie.rgb'
 const faceRows=[
  [-.49,.003,.012,.194],[-.477,.095,.126,.167],[-.435,.202,.244,.113],
  [-.37,.304,.324,.07],[-.285,.39,.393,.028],[-.19,.434,.43,.006],

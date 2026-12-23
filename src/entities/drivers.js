@@ -1,4 +1,4 @@
-import {T,V,PI,tau,sin,cos,clamp,mix,mesh,orb,group,mat} from './engine'
+import {T,V,PI,tau,sin,cos,clamp,mix,mesh,orb,group,mat} from '../core/engine'
 
 const smooth=(a,b,x)=>{let t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)}
 const mixPoint=(a,b,f)=>a.map((v,i)=>mix(v,b[i],f))

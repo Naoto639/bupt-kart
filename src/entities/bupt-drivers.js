@@ -1,6 +1,6 @@
-import {T,V,PI,tau,sin,cos,abs,max,min,mix,clamp,group,mesh,orb,box,cyl,face,mat,texture} from './engine'
+import {T,V,PI,tau,sin,cos,abs,max,min,mix,clamp,group,mesh,orb,box,cyl,face,mat,texture} from '../core/engine'
 import {bell,profile,surface,sweep,paint,complexion} from './character'
-import kobeRgb from './kobe.rgb'
+import kobeRgb from '../../assets/kobe.rgb'
 
 // Custom BUPT Kart Drivers:
 // 3: 美团袋鼠（肥嘟嘟）   - Custom Pixar plush shader + ultra-chubby pear-dumpling "肥嘟嘟" body & plump cheeks + goofy clear innocent eyes + kangaroo snout + black-tipped tall ears + mini Meituan cap + "拼好饭" pouch bento + "美团外卖" thermal back box!

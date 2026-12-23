@@ -1,4 +1,4 @@
-import { V, PI, sin, cos, abs, clamp, mix } from './engine'
+import { V, PI, sin, cos, abs, clamp, mix } from '../core/engine'
 
 export const MENU_STAGES = ['hub', 'driver', 'machine', 'circuit', 'archives']
 export const SHOWCASE_S = [1265, 1355, 165, 485]

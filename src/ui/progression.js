@@ -1,4 +1,4 @@
-import { clamp, wrap } from './engine'
+import { clamp, wrap } from '../core/engine'
 
 // === 1. Difficulty Tiers (50cc / 100cc / 150cc) ===
 export const DIFFICULTIES = [

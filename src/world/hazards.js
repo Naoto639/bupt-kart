@@ -1,4 +1,4 @@
-import {T,PI,tau,cos,sin,abs,min,max,mix,clamp,wrap,group,box,orb,cyl,mesh,face,mat,texture,sign} from './engine'
+import {T,PI,tau,cos,sin,abs,min,max,mix,clamp,wrap,group,box,orb,cyl,mesh,face,mat,texture,sign} from '../core/engine'
 
 // === BUPT Shortcuts Definition (4 Distinct Circuits: Each has 1 Grass Boost-Cut + 1 Narrow Precision Apex Jump Ramp!) ===
 export function getShortcuts(course){

@@ -1,4 +1,4 @@
-import { T, PI, tau, cos, sin, min, max, group, box, orb, cyl, mesh, mat, texture, face, floor, sign } from './engine'
+import { T, PI, tau, cos, sin, min, max, group, box, orb, cyl, mesh, mat, texture, face, floor, sign } from '../core/engine'
 
 function prng(seed) {
   let s = seed >>> 0

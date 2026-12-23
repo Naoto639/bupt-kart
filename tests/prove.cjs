@@ -1,5 +1,6 @@
 const fs = require('fs'), path = require('path'), assert = require('node:assert/strict')
 const { chromium } = require('playwright-core'), { pathToFileURL } = require('url')
+const ROOT = path.resolve(__dirname, '..')
 
 function findBrowser() {
   const list = [
@@ -28,7 +29,7 @@ function rectsOverlap(a, b, pad = -0.5) {
     p.on('pageerror', e => errors.push(e.message))
     p.on('request', r => { if (/^https?:/.test(r.url())) errors.push('REMOTE_REQ:' + r.url()) })
 
-    await p.goto(pathToFileURL(process.argv[2] || '北邮飞车.html') + '#qa')
+    await p.goto(pathToFileURL(process.argv[2] || path.join(ROOT, '北邮飞车.html')) + '#qa')
     await p.waitForTimeout(300)
 
     // 0. Verify P3R 5-stage multi-stage menu clicks & 3D camera rig choreography

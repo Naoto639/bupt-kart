@@ -1,4 +1,4 @@
-import { T, PI, tau, cos, sin, min, max, clamp, texture } from './engine'
+import { T, PI, tau, cos, sin, min, max, clamp, texture } from '../core/engine'
 
 // Deterministic PRNG for repeatable textures & foliage clusters
 function prng(seed) {

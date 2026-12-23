@@ -1,10 +1,10 @@
 import {suspension} from './suspension'
 import {T,group,mat,orb,box,PI,tau,cos,sin,abs,min,max,mix,clamp,wrap} from './engine'
-import {vehicle} from './bike'
-import {createCampusHazards,buildBulletBusShell,buildPatrolDrone,buildHeadlightBeams} from './hazards'
+import {vehicle} from '../entities/bike'
+import {createCampusHazards,buildBulletBusShell,buildPatrolDrone,buildHeadlightBeams} from '../world/hazards'
 import {createRaceVfx} from './vfx'
-import {DIFFICULTIES,AI_PERSONAS} from './progression'
-import {haptic} from './audio'
+import {DIFFICULTIES,AI_PERSONAS} from '../ui/progression'
+import {haptic} from '../audio/audio'
 export {AI_PERSONAS}
 
 export const items=['','5G 满格冲刺','校园网防火墙','404 追踪信号弹','银杏落叶堆','教务系统崩溃','北邮校车护航','导员查寝无人机']

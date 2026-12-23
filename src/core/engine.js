@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import maps from './map.json'
+import maps from '../../assets/map.json'
 export {T,maps}
 export const V=T.Vector3,PI=Math.PI,tau=2*PI,{sin,cos,atan2,abs,min,max,hypot}=Math
 export const clamp=(x,a,b)=>max(a,min(b,x)),mix=(a,b,k)=>a+(b-a)*k,wrap=(s,l)=>((s%l)+l)%l

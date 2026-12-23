@@ -1,10 +1,12 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const path = require('node:path')
 const esbuild = require('esbuild')
+const ROOT = path.resolve(__dirname, '..')
 
 function loadEsm(entryCode) {
   const built = esbuild.buildSync({
-    stdin: { contents: entryCode, resolveDir: __dirname },
+    stdin: { contents: entryCode, resolveDir: ROOT },
     bundle: true,
     write: false,
     format: 'esm',
@@ -51,7 +53,7 @@ function makeFakeAudioContext() {
 
 ;(async () => {
   // === Task 1: ui-assets.js & audio.js ===
-  const uiAssets = await loadEsm("export * from './ui-assets.js'")
+  const uiAssets = await loadEsm("export * from './src/ui/ui-assets.js'")
   const requiredIcons = [
     'soundOn', 'soundOff', 'fullscreen', 'pause', 'help', 'back', 'prev', 'next',
     'day', 'sunset', 'night', 'reverse', 'trophy', 'flag',
@@ -89,7 +91,7 @@ function makeFakeAudioContext() {
   // Audio UI sound keys
   const { FakeAudioContext, createdOsc, createdGains } = makeFakeAudioContext()
   globalThis.AudioContext = FakeAudioContext
-  const audioMod = await loadEsm("export * from './audio.js'")
+  const audioMod = await loadEsm("export * from './src/audio/audio.js'")
   audioMod.activate()
   for (const key of ['uiNav', 'uiConfirm', 'uiBack', 'uiWipe', 'ultChime', 'ult0']) {
     const beforeOsc = createdOsc.length
@@ -106,7 +108,7 @@ function makeFakeAudioContext() {
   console.log('UI-TEST Task 1 PASSED')
 
   // === Task 2: menu-cam.js ===
-  const camMod = await loadEsm("export { course, T } from './engine.js'; export * from './menu-cam.js'")
+  const camMod = await loadEsm("export { course, T } from './src/core/engine.js'; export * from './src/ui/menu-cam.js'")
   assert.deepEqual(camMod.MENU_STAGES, ['hub', 'driver', 'machine', 'circuit', 'archives'])
   assert.equal(camMod.SHOWCASE_S.length, 4)
 
@@ -158,7 +160,7 @@ function makeFakeAudioContext() {
   console.log('UI-TEST Task 2 PASSED')
 
   // === Task 3: index.html static P3R contract & offline/perf invariants ===
-  const html = fs.readFileSync(__dirname + '/index.html', 'utf8')
+  const html = fs.readFileSync(path.join(ROOT, 'src/index.html'), 'utf8')
   assert.ok(!/(?:href|src)\s*=\s*["']https?:\/\//i.test(html), 'index.html must not reference remote http(s) URLs')
   assert.ok(!/@import\s+url\s*\(\s*['"]?https?:\/\//i.test(html), 'index.html CSS must not @import external URLs')
   assert.ok(!/[📖🎲🚌⚡🚨⚠🏆🏁]/.test(html), 'index.html must use inline SVG icons, not emoji')
@@ -219,7 +221,7 @@ function makeFakeAudioContext() {
   audioMod.bgm(false)
 
   // Menu deep-sea FX canvas module
-  const fxMod = await loadEsm("export * from './menu-fx.js'")
+  const fxMod = await loadEsm("export * from './src/ui/menu-fx.js'")
   const mfx = fxMod.createMenuFx()
   const drawOps = []
   const fakeCtx = {
@@ -263,8 +265,8 @@ function makeFakeAudioContext() {
   assert.ok(/\.key-hint/.test(css), 'index.html CSS must include .key-hint touch hiding rule')
 
   // Brand/IP copy hygiene check: ensure zero inappropriate third-party IP words leak into UI HTML/JS
-  const mainSrc = fs.readFileSync(__dirname + '/main.js', 'utf8')
-  const raceSrc = fs.readFileSync(__dirname + '/race.js', 'utf8')
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8')
+  const raceSrc = fs.readFileSync(path.join(ROOT, 'src/core/race.js'), 'utf8')
   const forbiddenUiTerms = /\b(persona|theurgy|reload|p3r)\b|马车|炮弹比尔|蓝龟|红龟|蘑菇加速/i
   assert.ok(!forbiddenUiTerms.test(html), 'index.html must not contain third-party IP wording')
   assert.ok(!forbiddenUiTerms.test(mainSrc.replace(/\/\/[^\n]*/g, '')), 'main.js UI strings must not contain third-party IP wording')
@@ -327,7 +329,7 @@ function makeFakeAudioContext() {
   console.log('UI-TEST Phase 4 PASSED')
 
   // === Phase 5: Procedural Sky (no sky.hdr bloat!), Baked Campus AO & Leaf-Spray Foliage ===
-  const artMod = await loadEsm("export * from './campus-art.js'")
+  const artMod = await loadEsm("export * from './src/world/campus-art.js'")
   for (const fn of ['createSkyMaterial', 'bakeCampusShade', 'applyShadeToMaterial', 'createFoliageBaker']) {
     assert.equal(typeof artMod[fn], 'function', 'campus-art.js must export ' + fn)
   }
@@ -335,12 +337,12 @@ function makeFakeAudioContext() {
   assert.ok(daySky.uniforms.time && daySky.fragmentShader.includes('fbm'), 'Procedural sky must include animated FBM clouds')
   assert.ok(/<title>北邮飞车 \| BUPT KART<\/title>/.test(html), 'index.html title must be 北邮飞车 | BUPT KART')
   assert.ok(!html.includes('奶蛙飞车'), 'index.html must not contain old game title 奶蛙飞车')
-  const builtSizeMb = fs.statSync(__dirname + '/北邮飞车.html').size / (1024 * 1024)
+  const builtSizeMb = fs.statSync(path.join(ROOT, '北邮飞车.html')).size / (1024 * 1024)
   assert.ok(builtSizeMb < 4.5, 'Replacing 5.2MB sky.hdr must shrink single-file HTML below 4.5 MB, got ' + builtSizeMb.toFixed(2) + ' MB')
   console.log('UI-TEST Phase 5 PASSED | Bundle size:', builtSizeMb.toFixed(2), 'MB')
 
   // === Phase 6: World-Scale Masonry UV & 4 Handcrafted Hero Landmarks ===
-  const lmMod = await loadEsm("export { T } from './engine.js'; export * from './landmarks.js'")
+  const lmMod = await loadEsm("export { T } from './src/core/engine.js'; export * from './src/world/landmarks.js'")
   for (const fn of ['createFacadeMaterials', 'masonryBox', 'buildWestGate', 'buildJiaoYi', 'buildShaheLibrary', 'buildJiaziBell']) {
     assert.equal(typeof lmMod[fn], 'function', 'landmarks.js must export ' + fn)
   }
@@ -356,7 +358,7 @@ function makeFakeAudioContext() {
   console.log('UI-TEST Phase 6 PASSED')
 
   // === Phase 7 (v1.3): Cup Progression, Difficulty Tiers, Medals, Benchmark Ghost, VFX & BGM Toggle ===
-  const progMod = await loadEsm("export { course } from './engine.js'; export * from './progression.js'")
+  const progMod = await loadEsm("export { course } from './src/core/engine.js'; export * from './src/ui/progression.js'")
   assert.equal(progMod.DIFFICULTIES.length, 3, 'Must define 3 difficulty tiers')
   const cup = progMod.createCupSession(0, 0, 1)
   assert.equal(cup.trackIndex, 0)
@@ -377,7 +379,7 @@ function makeFakeAudioContext() {
   assert.equal(audioMod.getBgmState().bgmOn, false)
   assert.equal(audioMod.toggleBgm(), true)
   assert.ok(/id=["']bgmToggle["']/.test(html) && /id=["']difficulty["']/.test(html), 'index.html missing #bgmToggle or #difficulty')
-  const vfxMod = await loadEsm("export { T } from './engine.js'; export * from './vfx.js'")
+  const vfxMod = await loadEsm("export { T } from './src/core/engine.js'; export * from './src/core/vfx.js'")
   const vGrp = new vfxMod.T.Group()
   const vfx = vfxMod.createRaceVfx(vGrp)
   vfx.emitDrift(0, 0, 0, 0, 1, 1, 0, 2, 2)
@@ -388,7 +390,7 @@ function makeFakeAudioContext() {
   console.log('UI-TEST Phase 7 (v1.3) PASSED')
 
   // === Phase 8 (v1.4): Scannable QR Code, Shahe Bridge Elevation, 6 Handcrafted Landmarks & Campus Life ===
-  const qrMod = await loadEsm("export * from './qr.js'")
+  const qrMod = await loadEsm("export * from './src/ui/qr.js'")
   const qrRes = qrMod.encodeQr('https://naoto639.github.io/bupt-kart/')
   assert.equal(qrRes.size, 29, 'Version 3-L QR must be 29x29 modules')
   // Check top-left, top-right, bottom-left 7x7 finder corners & fixed dark module (21, 8)
@@ -401,7 +403,7 @@ function makeFakeAudioContext() {
   assert.equal(qrRes.modules[22][22], 1, 'Version 3 alignment center (22, 22) must be 1')
   assert.equal(typeof lmMod.buildMaoPlaza, 'function', 'landmarks.js must export buildMaoPlaza')
   assert.equal(typeof lmMod.buildShaheSouthGate, 'function', 'landmarks.js must export buildShaheSouthGate')
-  const lifeMod = await loadEsm("export * from './campus-life.js'")
+  const lifeMod = await loadEsm("export * from './src/world/campus-life.js'")
   assert.equal(typeof lifeMod.buildCampusLife, 'function', 'campus-life.js must export buildCampusLife')
   const shC = progMod.course(1), shRev = progMod.course(3)
   assert.ok(shC.elevation(1345) > 1.8 && shRev.elevation(shRev.length - 1345) > 1.8, 'Both forward & reverse Shahe tracks must elevate Twin Lakes Bridge')
@@ -409,7 +411,7 @@ function makeFakeAudioContext() {
   console.log('UI-TEST Phase 8 (v1.4) PASSED')
 
   // === Phase 9 (v1.5): AI Personas, Sunset BGM Track, Achievements & Share Card, Dynamic Mobile Pedal ===
-  const achMod = await loadEsm("export * from './achievements.js'")
+  const achMod = await loadEsm("export * from './src/ui/achievements.js'")
   assert.equal(achMod.ACHIEVEMENTS.length, 10, 'Must define 10 BUPT career achievements')
   assert.equal(typeof achMod.renderShareCardCanvas, 'function', 'achievements.js must export renderShareCardCanvas')
   // Shahe Sunset independent 3rd race BGM track (sunset=true, night=false -> 2900Hz warm filter!)

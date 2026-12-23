@@ -1,4 +1,4 @@
-import { T, PI, tau, cos, sin, hypot, group, box, cyl, orb, face, mat, sign, random as R } from './engine'
+import { T, PI, tau, cos, sin, hypot, group, box, cyl, orb, face, mat, sign, random as R } from '../core/engine'
 
 // === Living BUPT Campus Props, Cheering Spectators & Stadium Runners (v1.4) ===
 // Uses shared InstancedMesh batches so adding rich campus life costs only a handful of draw calls

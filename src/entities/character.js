@@ -1,4 +1,4 @@
-import {T,V,PI,tau,sin,cos,abs,max,min,mix,clamp,mesh,orb,box,group,texture} from './engine'
+import {T,V,PI,tau,sin,cos,abs,max,min,mix,clamp,mesh,orb,box,group,texture} from '../core/engine'
 
 export const bell=x=>Math.exp(-x*x), sqrt=Math.sqrt
 // Cubic interpolation of measured cross-sections, using height as the first coordinate.

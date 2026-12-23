@@ -1,7 +1,7 @@
 import {driver} from './drivers'
 import {doujie} from './doujie'
 import {meituan,niulai,kobe,attachUltFx} from './bupt-drivers'
-import {T,V,PI,cos,sin,group,box,orb,cyl,mesh,mat,texture,face,floor,sign} from './engine'
+import {T,V,PI,cos,sin,group,box,orb,cyl,mesh,mat,texture,face,floor,sign} from '../core/engine'
 
 // 6 BUPT Kart driver liveries: [paint, stripe, chassisInk, accent, number, plateColor]
 // 0: 奶蛙 (07) | 1: 奶龙 (09) | 2: 奶豆/豆包 (03) | 3: 美团袋鼠 (08) | 4: 牛来 (25) | 5: 牢大/Kobe (24)
