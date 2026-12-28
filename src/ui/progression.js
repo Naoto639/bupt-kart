@@ -131,11 +131,12 @@ export function buildBenchmarkGhost(courseData, vehMode = 0, driverId = 0) {
   return { id: driverId, mode: vehMode, benchmark: true, targetTime, pts }
 }
 
-// === 5. Weather Themes (0: Clear, 1: Autumn Rain, 2: First Snow) ===
+// === 5. Weather Themes (0: Clear, 1: Autumn Rain, 2: First Snow, 3: 2027 NYE Fireworks) ===
 export const WEATHERS = [
   { id: 0, name: '晴朗', code: 'CLEAR' },
   { id: 1, name: '秋雨', code: 'RAIN' },
-  { id: 2, name: '初雪', code: 'SNOW' }
+  { id: 2, name: '初雪', code: 'SNOW' },
+  { id: 3, name: '跨年烟花', code: '2027 NYE' }
 ]
 
 // === 6. Zero-Backend Shareable Friend Ghost Challenge Links (#challenge=...) ===

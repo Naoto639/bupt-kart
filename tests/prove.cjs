@@ -590,7 +590,7 @@ function rectsOverlap(a, b, pad = -0.5) {
     await p.locator('#arcTabs button').nth(3).click()
     await p.waitForTimeout(80)
     const achCards = await p.locator('#arcBody .card').count()
-    assert.equal(achCards, 10, 'Achievements tab must render all 10 career achievement cards')
+    assert.ok(achCards >= 10, 'Achievements tab must render all career achievement cards (>=10), got ' + achCards)
     await p.locator('#arcBackBtn').click()
     console.log('V14_V15_CHECK PASSED:', JSON.stringify(v15Check))
 

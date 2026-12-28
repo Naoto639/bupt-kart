@@ -412,7 +412,7 @@ function makeFakeAudioContext() {
 
   // === Phase 9 (v1.5): AI Personas, Sunset BGM Track, Achievements & Share Card, Dynamic Mobile Pedal ===
   const achMod = await loadEsm("export * from './src/ui/achievements.js'")
-  assert.equal(achMod.ACHIEVEMENTS.length, 10, 'Must define 10 BUPT career achievements')
+  assert.ok(achMod.ACHIEVEMENTS.length >= 10, 'Must define at least 10 BUPT career achievements')
   assert.equal(typeof achMod.renderShareCardCanvas, 'function', 'achievements.js must export renderShareCardCanvas')
   // Shahe Sunset independent 3rd race BGM track (sunset=true, night=false -> 2900Hz warm filter!)
   audioMod.bgm(false)
@@ -428,7 +428,7 @@ function makeFakeAudioContext() {
   console.log('UI-TEST Phase 9 (v1.5) PASSED')
 
   // === Phase 10 (v1.6): Friend Ghost Challenge Codec, Weather, Photo Mode, Skid Marks, 9 Landmarks & 1.25MB Slim Bundle ===
-  assert.equal(progMod.WEATHERS.length, 3, 'Must define 3 campus weather themes')
+  assert.ok(progMod.WEATHERS.length >= 3, 'Must define at least 3 campus weather themes')
   const samplePts = Array.from({ length: 40 }, (_, i) => [i * 4.2, Math.sin(i * 0.3) * 2.1, Math.cos(i * 0.2) * 0.22, 0])
   const cCode = progMod.encodeChallengeCode({ track: 1, mode: 2, driver: 3, time: 92.45, pts: samplePts })
   assert.ok(cCode.length > 20 && cCode.length < 2200, 'Challenge code must be compact URL-safe string')

@@ -61,14 +61,22 @@ export const driverMeta=[
 export const DRIFT_TIERS=[.42,1.05,1.75]
 export const fmt=t=>[Math.floor(t/60),Math.floor(t%60),Math.floor(t*100)%100].map(x=>String(x).padStart(2,'0')).join(':').replace(/:(\d\d)$/,'.$1')
 
-// gameMode: 0 = 6-car Competitive Race, 1 = Solo Time Trial, 2 = 4-Stage Cup; difficulty: 0=50cc, 1=100cc, 2=150cc
-export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=null,hazardsOn=true,difficulty=1,onAch=null,weather=0){
+// gameMode: 0=6-car Race, 1=Solo Time Trial, 2=4-Stage Cup, 3=Elimination, 4=2P Split-Screen
+export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=null,hazardsOn=true,difficulty=1,onAch=null,weather=0,p2Config=null){
  c.repave()
  const timeTrial=gameMode===1
- const veh=vehicleMeta[mode]
+ const elimination=gameMode===3
+ const splitScreen=gameMode===4
+ const p2Who=splitScreen?(p2Config&&typeof p2Config.who==='number'?clamp(Math.floor(p2Config.who),0,5):(who+1)%6):-1
+ const p2Mode=splitScreen?(p2Config&&typeof p2Config.mode==='number'?clamp(Math.floor(p2Config.mode),0,2):mode):mode
  const diff=DIFFICULTIES[difficulty]||DIFFICULTIES[1]
  let p=group(world),cars=[],traps=[],shots=[],drones=[],coins=[],elapsed=0,count=3,ended=false
- let hadGasEarly=false,warnCool=0,blueWarnCool=0,lightningFlash=0,rouletteTick=0,ghostTimer=0,ghostRec=[],whooshCool=0
+ let hadGasEarly=false,hadGasEarly2=false,warnCool=0,warnCool2=0,blueWarnCool=0,blueWarnCool2=0,lightningFlash=0,rouletteTick=0,ghostTimer=0,ghostRec=[],whooshCool=0
+ let shake2Amp=0,shake2Time=0,fov2Kick=0
+ let splitGrace=0,splitWinnerFirst=-1
+ const ELIM_WARMUP=20,ELIM_INTERVAL=15
+ let elimTimer=elimination?ELIM_WARMUP:0,elimRound=1,elimLastTick=6,elimResult=''
+ const elimLog=[],elimMats=[]
  let {at,length:L,width:W,bend,laps}=c
  const shortcuts=track.shortcuts||[]
  const hazards=createCampusHazards(p,c,hazardsOn)
@@ -87,20 +95,24 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   coins.push({s:cs,d:cd,baseY:cu.y,mesh:cm,cool:0})
  }
  function delta(x){return wrap(x+L/2,L)-L/2}
- const carW=k=>k.bullet>0?1.02:veh.halfW*(k.shrink>0?.62:1)
- const carL=k=>k.bullet>0?1.75:veh.halfL*(k.shrink>0?.62:1)
- const grid=timeTrial?[who]:[who,...[0,1,2,3,4,5].filter(id=>id!==who)]
+ const carW=k=>k.bullet>0?1.02:k.veh.halfW*(k.shrink>0?.62:1)
+ const carL=k=>k.bullet>0?1.75:k.veh.halfL*(k.shrink>0?.62:1)
+ const aiPool=splitScreen?[0,1,2,3,4,5].filter(id=>id!==who&&id!==p2Who).slice(0,4):[0,1,2,3,4,5].filter(id=>id!==who)
+ const grid=timeTrial?[who]:splitScreen?[who,p2Who,...aiPool]:[who,...aiPool]
+ const slotMap=splitScreen?[4,5,0,1,2,3]:[4,2,0,1,3,5]
  for(let i=0;i<grid.length;i++){
-  let id=grid[i],n=timeTrial?0:[4,2,0,1,3,5][i],model=vehicle(p,id,!i,mode)
+  const id=grid[i],isHuman=i===0||(splitScreen&&i===1),playerIdx=i===0?0:(splitScreen&&i===1?1:-1)
+  const kVehMode=playerIdx===1?p2Mode:mode,kVeh=vehicleMeta[kVehMode]||vehicleMeta[0]
+  let n=timeTrial?0:slotMap[i],model=vehicle(p,id,isHuman,kVehMode)
   const busShell=buildBulletBusShell(model.p)
   // Tail-held Ginkgo Leaf Shield visual: protects rear against 1 incoming 404 tracking shot while item===4!
   const tailLeaf=group(model.p,0,.64,-1.68)
   for(let j=0;j<5;j++){let a=j*tau/5;orb(tailLeaf,j%2?0xf5b818:0xffe048,cos(a)*.26,sin(a)*.14,sin(a)*.22,.34,.12,.18)}
   tailLeaf.visible=false
   // Working 3D warm forward headlight cones on Night Reverse tracks!
-  if(c.night)buildHeadlightBeams(model.p,mode?.32:.76,mode?.92:.52,mode?.88:1.25,!i?12.5:8.5)
+  if(c.night)buildHeadlightBeams(model.p,kVehMode?.32:.76,kVehMode?.92:.52,kVehMode?.88:1.25,isHuman?12.5:8.5)
   cars.push({
-   id,i,n,model,busShell,tailLeaf,
+   id,i,n,model,busShell,tailLeaf,vehMode:kVehMode,veh:kVeh,isHuman,playerIdx,
    s:timeTrial?-5:-6-Math.floor(n/2)*5,
    d:timeTrial?0:(n%2?2:-2),
    psi:0,visPsi:0,visSlip:0,
@@ -109,7 +121,9 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    spin:0,jump:0,shield:0,item:0,rolling:0,nextItem:0,inv:0,draft:0,busDraft:0,bump:0,bumpSlow:0,
    shrink:0,bullet:0,shortcutCool:0,coins:0,
    energy:35,ult:0,ultBeat:0,laughShake:0,ignoreBumps:false,wasAir:false,fxTimer:0,hoppedObs:false,
-   road:suspension(c,model.wheels,mode),
+   eliminated:false,elimRank:0,elimTime:0,elimFade:1,elimMat:null,
+   notice:'',noticeTime:0,prevLap:0,lastLap:0,
+   road:suspension(c,model.wheels,kVehMode),
    delay:.4+i*.35,ultDelay:1.8+i*.9,
    rank:1,finish:0,wallHits:0
   })
@@ -125,80 +139,132 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
  for(const car of cars)car.road.update(car,0)
  for(const drop of track.drops){drop.cool=timeTrial?1e9:0}
 
- let me=cars[0],prevLap=0,lastLap=0,lapTimes=[]
+ let me=cars[0],p2=splitScreen?cars[1]:null,prevLap=0,lastLap=0,lapTimes=[],lapTimes2=[]
  const stats={maxKmh:0,driftBoosts:0,ultCount:0,coins:0}
- function boost(k,time){k.boost=max(k.boost,time);if(!k.i)sound('boost')}
+ const stats2={maxKmh:0,driftBoosts:0,ultCount:0,coins:0}
+ const carStats=k=>k.playerIdx===1?stats2:stats
+ function notifyCar(k,msg){
+  if(!k||!k.isHuman)return
+  k.notice=msg;k.noticeTime=1.85
+  if(k.playerIdx===0)notify(msg)
+ }
+ function notifyAll(msg){
+  notify(msg)
+  me.notice=msg;me.noticeTime=1.85
+  if(p2){p2.notice=msg;p2.noticeTime=1.85}
+ }
+ function shakeCar(k,amp=.22,fov=0){
+  if(!k||!k.isHuman)return
+  if(k.playerIdx===0)vfx.triggerShake(amp,fov)
+  else{shake2Amp=max(shake2Amp,amp);fov2Kick=max(fov2Kick,fov)}
+ }
+ function boost(k,time){k.boost=max(k.boost,time);if(k.isHuman)sound('boost')}
  function charge(k,amt){if(k.ult<=0)k.energy=min(100,k.energy+amt)}
 
  function hit(k,msg='打滑啦！',heavy=false){
-  if(k.inv>0||k.bullet>0)return
+  if(k.eliminated||k.inv>0||k.bullet>0)return
   if(!heavy&&(k.id===3||k.id===5)&&k.ult>0)return
-  if(k.shield>0){k.shield=0;k.inv=.65;if(!k.i){notify('🛡 防火墙挡下攻击！');vfx.triggerShake(.14,1.5)}return}
+  if(k.shield>0){k.shield=0;k.inv=.65;if(k.isHuman){notifyCar(k,'🛡 防火墙挡下攻击！');shakeCar(k,.14,1.5)}return}
   k.spin=.66;k.inv=2;k.boost=0;k.v*=.45;k.drift=0;k.driftDir=0;k.driftTier=0
   if(k.coins>0)k.coins=max(0,k.coins-2)
   const u=at(k.s,k.d)
   vfx.emitBurst(u.x,u.y,u.z,heavy?0xff2b56:0xffba1a,0x38f2ff,heavy?24:14,heavy?8.5:5.8)
-  if(!k.i){notify(msg);sound('hit');vfx.triggerShake(heavy?.42:.25,heavy?4:1.8);haptic(heavy?[40,25,45]:35)}
+  if(k.isHuman){notifyCar(k,msg);sound('hit');shakeCar(k,heavy?.42:.25,heavy?4:1.8);if(!splitScreen)haptic(heavy?[40,25,45]:35)}
+ }
+
+ function eliminateCar(victim){
+  const aliveBefore=cars.filter(q=>!q.eliminated).length
+  victim.eliminated=true
+  victim.elimRank=aliveBefore
+  victim.elimTime=elapsed
+  victim.elimFade=1.0
+  victim.item=0;victim.rolling=0;victim.nextItem=0;victim.boost=0;victim.ult=0;victim.bullet=0;victim.shield=0
+  victim.drift=0;victim.driftDir=0;victim.driftTier=0
+  victim.busShell.visible=false;victim.tailLeaf.visible=false
+  const em=new T.MeshBasicMaterial({color:0x86a8d4,transparent:true,opacity:.54,depthWrite:false})
+  victim.elimMat=em;elimMats.push(em)
+  victim.model.p.traverse(o=>{if(o.isMesh&&o!==victim.busShell)o.material=em})
+  const vu=at(victim.s,victim.d)
+  vfx.emitBurst(vu.x,vu.y+.6,vu.z,0xff2b56,0xffdf28,28,9.0)
+  vfx.emitBurst(vu.x,vu.y+1.0,vu.z,0x38f5ff,0xd26bff,20,7.4)
+  for(const sh of shots)if(sh.target===victim)sh.life=0
+  for(const dr of drones)if(dr.target===victim)dr.life=0
+  sound('elimOut')
+  if(abs(delta(victim.s-me.s))<40||victim===me)vfx.triggerShake(.32,2.6)
+  elimLog.push({id:victim.id,rank:victim.elimRank,time:elapsed,me:victim===me})
+  notifyAll('淘汰出局：'+driverMeta[victim.id].name+' (第 '+victim.elimRank+' 名)')
+  const rem=cars.filter(q=>!q.eliminated).length
+  if(victim===me){
+   me.rank=victim.elimRank;me.finish=elapsed;ended=true;elimResult='eliminated'
+  }else if(rem<=1){
+   const surv=cars.find(q=>!q.eliminated)||me
+   surv.rank=1;surv.finish=elapsed;ended=true;elimResult=surv===me?'winner':'eliminated'
+   if(surv===me){sound('finish');ach('elim_survivor')}
+  }else{
+   elimTimer=ELIM_INTERVAL;elimRound++;elimLastTick=6
+   if(rem===2)notifyAll('最终决战！15 秒冲刺决出唯一幸存冠军！')
+  }
  }
 
  function useItem(k,holdBack=false){
-  if(timeTrial||k.spin||count>0||ended)return
-  // Mario Kart Roulette snap-stop if player taps E after 0.22s of spinning!
+  if(timeTrial||!k||k.eliminated||k.spin||count>0||ended)return
+  // Roulette snap-stop if player taps item key after 0.22s of spinning!
   if(k.rolling>0){
    if(k.rolling<.43){
     k.rolling=0;k.item=k.nextItem;k.nextItem=0
-    if(!k.i){notify('获得 '+items[k.item]);sound('item')}
+    if(k.isHuman){notifyCar(k,'获得 '+items[k.item]);sound('item')}
    }
    return
   }
   if(!k.item)return
   let item=k.item;k.item=0
-  if(!k.i){notify(items[item]);if(item<5)sound('item')}
+  if(k.isHuman){notifyCar(k,items[item]);if(item<5)sound('item')}
   if(item===1)boost(k,2.2)
   if(item===2)k.shield=6.5
   if(item===3){
-   let target=cars.filter(a=>a!==k&&delta(a.s-k.s)>0).sort((a,b)=>delta(a.s-k.s)-delta(b.s-k.s))[0]
+   let target=cars.filter(a=>a!==k&&!a.eliminated&&delta(a.s-k.s)>0).sort((a,b)=>delta(a.s-k.s)-delta(b.s-k.s))[0]
    if(!target){boost(k,1.5);return}
    let q=group(p);orb(q,mat(0x14d8ff,true),0,0,0,.54);orb(q,mat(0xffffff,true),0,.23,-.255,.21)
    shots.push({s:k.s+1,d:k.d,q,target,life:6,owner:k})
   }
   if(item===4){
-   // Context-smart forward lob when a rival sits ahead & player isn't holding brake (S+E always drops behind!)
-   const rivalAhead=!k.i&&!holdBack&&cars.some(q=>q!==k&&delta(q.s-k.s)>4&&delta(q.s-k.s)<22&&abs(q.d-k.d)<3.5)
+   // Context-smart forward lob when a rival sits ahead & player isn't holding brake (S+E / Down+Enter drops behind!)
+   const rivalAhead=k.isHuman&&!holdBack&&cars.some(q=>q!==k&&!q.eliminated&&delta(q.s-k.s)>4&&delta(q.s-k.s)<22&&abs(q.d-k.d)<3.5)
    const q=group(p)
    for(let j=0;j<7;j++){let a=j*tau/7;orb(q,j%2?0xf5b818:0xffdc42,cos(a)*.42,.04,sin(a)*.42,.64,.16,.28).rotation.y=-a}
    if(rivalAhead){
     const u=at(k.s+2,k.d);q.position.set(u.x,u.y+.6,u.z)
     traps.push({s:k.s+2,d:k.d,q,life:22,lob:.44,s0:k.s+2,s1:k.s+18,d0:k.d})
-    sound('throwLeaf');notify('前抛银杏落叶！')
+    sound('throwLeaf');notifyCar(k,'前抛银杏落叶！')
    }else{
     const u=at(k.s-3,k.d);q.position.set(u.x,u.y+.16,u.z)
     traps.push({s:k.s-3,d:k.d,q,life:22})
    }
   }
   if(item===5){
-   // Item #5 教务系统崩溃 (Mario Kart Lightning!)
+   // Item #5 教务系统崩溃 (Lightning!)
    lightningFlash=.72;sound('lightning')
-   if(!k.i)notify('⚡ 教务系统 502 崩溃！全员缩水卡顿！')
-   else notify('⚡ 教务系统崩溃！你变小卡顿了！')
+   if(k.isHuman)notifyCar(k,'⚡ 教务系统 502 崩溃！全员缩水卡顿！')
    for(const q of cars){
-    if(q===k||q.bullet>0||q.inv>0)continue
-    if(q.shield>0){q.shield=0;q.inv=.5;if(!q.i)notify('🛡 防火墙硬扛教务崩溃！');continue}
+    if(q===k||q.eliminated||q.bullet>0||q.inv>0)continue
+    if(q.shield>0){q.shield=0;q.inv=.5;if(q.isHuman)notifyCar(q,'🛡 防火墙硬扛教务崩溃！');continue}
+    if(q.isHuman)notifyCar(q,'⚡ 教务系统崩溃！你变小卡顿了！')
     q.shrink=4.4;q.v*=.62;q.boost=0;q.item=0;q.rolling=0;q.drift=0;q.driftDir=0;q.driftTier=0
    }
   }
   if(item===6){
-   // Item #6 北邮校车护航 (Mario Kart Bullet Bill!)
+   // Item #6 北邮校车护航 (Autopilot invincible bus!)
    k.bullet=4.0;k.shrink=0;k.spin=0;k.inv=max(k.inv,4.2);k.busShell.visible=true
-   if(!k.i){notify('🚌 北邮校车护航！自动贴弯无敌狂飙！');sound('bullet')}
+   if(k.isHuman){notifyCar(k,'🚌 北邮校车护航！自动贴弯无敌狂飙！');sound('bullet')}
   }
   if(item===7){
-   // Item #7 导员查寝无人机 (Mario Kart Spiny Blue Shell!)
-   const leader=[...cars].sort((a,b)=>b.s-a.s)[0]
-   const target=leader===k?cars.find(a=>a!==k)||k:leader
+   // Item #7 导员查寝无人机 (Leader-seeking patrol drone!)
+   const activeList=cars.filter(a=>!a.eliminated)
+   const leader=[...activeList].sort((a,b)=>b.s-a.s)[0]||k
+   const target=leader===k?(activeList.find(a=>a!==k)||k):leader
    const dr=buildPatrolDrone(p)
    drones.push({s:k.s+1.5,d:k.d,dr,target,owner:k,state:'chase',hover:.95,life:14})
-   if(!k.i){notify('🚨 导员查寝无人机已起飞锁定第 1 名！');sound('blueWarn')}
+   if(k.isHuman){notifyCar(k,'🚨 导员查寝无人机已起飞锁定第 1 名！');sound('blueWarn')}
   }
  }
 
@@ -221,12 +287,12 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
  }
 
  function useUlt(k){
-  if(k.energy<100||k.ult>0||k.spin||count>0||ended)return
+  if(!k||k.eliminated||k.energy<100||k.ult>0||k.spin||count>0||ended)return
   k.energy=0
   const meta=driverMeta[k.id]
   const dur=[3.6,3.8,4.2,4.4,3.8,4.0][k.id]
   k.ult=dur;k.ultBeat=0
-  if(!k.i){stats.ultCount++;notify(meta.shout);sound('ult'+k.id);vfx.triggerShake(.24,4.2);haptic([24,26,34])}
+  if(k.isHuman){carStats(k).ultCount++;notifyCar(k,meta.shout);sound('ult'+k.id);shakeCar(k,.24,4.2);if(!splitScreen)haptic([24,26,34])}
   const u0=at(k.s,k.d)
   vfx.emitBurst(u0.x,u0.y,u0.z,flameHex[k.id],0xffffff,16,6.8)
   if(k.id===0){k.jump=.78;boost(k,1.4);triggerFrogLaughWave(k)}
@@ -239,10 +305,10 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
 
  function triggerFrogLaughWave(k){
   for(const q of cars){
-   if(q===k)continue
+   if(q===k||q.eliminated)continue
    if(abs(delta(q.s-k.s))<14&&abs(q.d-k.d)<5.2){
     q.laughShake=max(q.laughShake,1.15);q.v*=.86
-    if(!q.i)notify('被奶蛙魔性大笑震晕了！')
+    if(q.isHuman)notifyCar(q,'被奶蛙魔性大笑震晕了！')
    }
   }
  }
@@ -251,17 +317,17 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   boost(k,1.20)
   if(boardIdx===2){
    k.jump=.72
-   if(!k.i){notify('牛来！僵硬飞跃过河！');sound('ult4_beat')}
+   if(k.isHuman){notifyCar(k,'牛来！僵硬飞跃过河！');sound('ult4_beat')}
   }else if(boardIdx===3){
    k.shield=max(k.shield,3.2)
-   if(!k.i){notify('豹拉护体！我们不一样！');sound('ult4_beat')}
+   if(k.isHuman){notifyCar(k,'豹拉护体！我们不一样！');sound('ult4_beat')}
   }
   for(const q of cars){
-   if(q===k)continue
+   if(q===k||q.eliminated)continue
    if(abs(delta(q.s-k.s))<13&&abs(q.d-k.d)<5.4){
     const dir=q.d>=k.d?1:-1
     q.lateral+=dir*7.2;q.v*=.86;q.laughShake=max(q.laughShake,.8)
-    if(!q.i)notify('被牛来僵硬飞跃吓懵了！')
+    if(q.isHuman)notifyCar(q,'被牛来僵硬飞跃吓懵了！')
    }
   }
  }
@@ -269,26 +335,45 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
  function advance(dt,key){
   if(ended)return
   if(count>0){
-   if(count>1.75&&(key.KeyW||key.ArrowUp))hadGasEarly=true
+   const p1Gas=splitScreen?!!key.KeyW:!!(key.KeyW||key.ArrowUp)
+   const p2Gas=splitScreen?!!key.ArrowUp:false
+   if(count>1.75&&p1Gas)hadGasEarly=true
+   if(count>1.75&&p2Gas)hadGasEarly2=true
    let a=Math.ceil(count);count-=dt
    if(Math.ceil(count)!==a)sound(count>0?'tick':'go')
-   if(count<=0&&(key.KeyW||key.ArrowUp)){
-    if(!hadGasEarly){
-     boost(me,mode===2?1.42:1.18);charge(me,14)
-     notify('🔥 完美弹射起步！');sound('perfectStart');ach('perfect_launch');haptic([20,25,28])
-    }else{
-     boost(me,mode===2?.95:.65)
-     notify(mode===2?'电动车火箭弹射！':'起步加速！')
+   if(count<=0){
+    if(p1Gas){
+     if(!hadGasEarly){
+      boost(me,me.vehMode===2?1.42:1.18);charge(me,14)
+      notifyCar(me,'🔥 完美弹射起步！');sound('perfectStart');ach('perfect_launch');if(!splitScreen)haptic([20,25,28])
+     }else{
+      boost(me,me.vehMode===2?.95:.65)
+      notifyCar(me,me.vehMode===2?'电动车火箭弹射！':'起步加速！')
+     }
+    }
+    if(p2&&p2Gas){
+     if(!hadGasEarly2){
+      boost(p2,p2.vehMode===2?1.42:1.18);charge(p2,14)
+      notifyCar(p2,'完美弹射起步！');sound('perfectStart')
+     }else{
+      boost(p2,p2.vehMode===2?.95:.65)
+      notifyCar(p2,p2.vehMode===2?'电动车火箭弹射！':'起步加速！')
+     }
     }
    }
    return
   }
   elapsed+=dt
   warnCool=max(0,warnCool-dt)
+  warnCool2=max(0,warnCool2-dt)
   blueWarnCool=max(0,blueWarnCool-dt)
+  blueWarnCool2=max(0,blueWarnCool2-dt)
   lightningFlash=max(0,lightningFlash-dt)
   rouletteTick=max(0,rouletteTick-dt)
   whooshCool=max(0,whooshCool-dt)
+  shake2Time+=dt
+  shake2Amp=max(0,shake2Amp-dt*1.35)
+  fov2Kick=max(0,fov2Kick-dt*14)
   hazards.update(elapsed,dt)
   if(timeTrial){
    ghostTimer+=dt
@@ -300,25 +385,44 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   if(!timeTrial)for(let b of track.drops)b.cool-=dt
   for(const cn of coins)if(cn.cool>0)cn.cool=max(0,cn.cool-dt)
 
-  // Wholesome BUPT Campus Cat encounter (never harms cat — rewards polite yielding!)
+  // Wholesome BUPT Campus Cat encounter (never harms cat — rewards polite yielding for P1 & P2!)
   if(hazards.cat){
-   const cat=hazards.cat,ds=delta(cat.s-me.s)
-   if(ds>12&&ds<58&&cat.warnCool<=0){cat.warnCool=12;notify('前方北邮邮猫过街！绕行或礼让')}
-   if(abs(ds)<2.3&&cat.rewardCool<=0){
-    const cu=at(cat.s,cat.d)
-    if(abs(me.d-cat.d)<1.25&&me.jump<=0){
-     cat.hop=.65;cat.rewardCool=4.0;me.v*=.84;sound('meow')
-     notify('邮猫灵活跳开了！记得文明礼让校猫')
-    }else{
-     cat.rewardCool=6.0;charge(me,22);boost(me,.72);sound('meow');ach('cat_friend')
-     vfx.emitBurst(cu.x,cu.y+.6,cu.z,0xff9eb5,0xffdf28,12,5.2)
-     notify('礼让北邮邮猫！撸猫好运大招充能！')
+   const cat=hazards.cat
+   const humans=p2?[me,p2]:[me]
+   for(const hk of humans){
+    if(hk.eliminated)continue
+    const ds=delta(cat.s-hk.s)
+    if(ds>12&&ds<58&&cat.warnCool<=0){cat.warnCool=12;notifyCar(hk,'前方北邮邮猫过街！绕行或礼让')}
+    if(abs(ds)<2.3&&cat.rewardCool<=0){
+     const cu=at(cat.s,cat.d)
+     if(abs(hk.d-cat.d)<1.25&&hk.jump<=0){
+      cat.hop=.65;cat.rewardCool=4.0;hk.v*=.84;sound('meow')
+      notifyCar(hk,'邮猫灵活跳开了！记得文明礼让校猫')
+     }else{
+      cat.rewardCool=6.0;charge(hk,22);boost(hk,.72);sound('meow');ach('cat_friend')
+      vfx.emitBurst(cu.x,cu.y+.6,cu.z,0xff9eb5,0xffdf28,12,5.2)
+      notifyCar(hk,'礼让北邮邮猫！撸猫好运大招充能！')
+     }
     }
    }
   }
 
+  const leadHumanS=p2?max(me.s,p2.s):me.s
+
   for(let k of cars){
-   let {i,s,d,v}=k,bot=i>0,turn=0
+   if(k.isHuman&&k.noticeTime>0)k.noticeTime=max(0,k.noticeTime-dt)
+   if(k.eliminated){
+    k.v=max(0,k.v-dt*16)
+    const pullSide=k.d>=0?1:-1
+    k.d=mix(k.d,pullSide*(W-.22),min(1,dt*2.4))
+    k.psi=mix(k.psi,0,min(1,dt*6))
+    k.s+=k.v*dt
+    k.elimFade=max(0,k.elimFade-dt*.52)
+    k.road.update(k,dt)
+    continue
+   }
+   let {i,s,d,v}=k,veh=k.veh,kMode=k.vehMode,bot=!k.isHuman,turn=0
+   const finishedCruise=splitScreen&&k.isHuman&&k.finish>0
    const wasAirNow=k.jump>0
    for(let a of ['jump','boost','spin','inv','shield','bump','bumpSlow','laughShake','hopCool','shrink','bullet','shortcutCool','driftHop'])k[a]=max(0,k[a]-dt)
    if(wasAirNow&&k.jump<=0){
@@ -334,7 +438,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(!bot&&rouletteTick<=0&&k.rolling>0){sound('roulette');rouletteTick=.075}
     if(k.rolling<=0){
      k.item=k.nextItem;k.nextItem=0
-     if(!bot){notify('获得 '+items[k.item]);sound('item')}
+     if(!bot){notifyCar(k,'获得 '+items[k.item]);sound('item')}
     }
    }
    // Check whether car is inside a Grass Boost-Cut shortcut bay (using vehicle-true half-width!)
@@ -347,7 +451,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    const inGrassCut=!!grassSc&&(grassSc.side<0?d<-(W-.55):d>(W-.55))
    const off=abs(d)+hw>W+.13
    const [topSpeed,slide,handling]=driverMeta[k.id].stats
-   k.ignoreBumps=(mode===2||k.bullet>0)
+   k.ignoreBumps=(kMode===2||k.bullet>0)
 
    if(k.ult>0){
     const prevUlt=k.ult
@@ -355,7 +459,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(k.id===0){
      for(const m of [2.40,1.20])if(prevUlt>=m&&k.ult<m){k.jump=.78;boost(k,1.15);triggerFrogLaughWave(k)}
     }else if(k.id===1){
-     for(const q of cars)if(q!==k&&abs(delta(q.s-s))<3.6&&abs(q.d-d)<3.2){
+     for(const q of cars)if(q!==k&&!q.eliminated&&abs(delta(q.s-s))<3.6&&abs(q.d-d)<3.2){
       const dir=q.d>=d?1:-1
       q.d=clamp(q.d+dir*dt*10,-W+.5,W-.5);q.lateral+=dir*dt*26;q.v*=.97
      }
@@ -363,19 +467,19 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
      k.ignoreBumps=true
      for(const tr of traps)if(tr.life>0){
       const ds=delta(tr.s-s)
-      if(ds>-1&&ds<26&&abs(tr.d-d)<3.2){tr.life=0;if(!bot)notify('前方落叶已 P 掉！')}
+      if(ds>-1&&ds<26&&abs(tr.d-d)<3.2){tr.life=0;if(!bot)notifyCar(k,'前方落叶已 P 掉！')}
      }
      for(const sh of shots)if(sh.life>0&&sh.target===k&&abs(delta(sh.s-s))<22){
-      sh.life=0;if(!bot)notify('追踪弹已 P 掉！')
+      sh.life=0;if(!bot)notifyCar(k,'追踪弹已 P 掉！')
      }
      for(const dr of drones)if(dr.life>0&&dr.target===k&&abs(delta(dr.s-s))<22){
-      dr.life=0;if(!bot)notify('导员查寝无人机已 P 掉！')
+      dr.life=0;if(!bot)notifyCar(k,'导员查寝无人机已 P 掉！')
      }
      for(const hz of hazards.list)if(hz.kind==='bot'&&abs(delta(hz.s-s))<22&&abs(hz.d-d)<2.6){
       hz.d=clamp(hz.d+(hz.d>=0?1:-1)*dt*12,-W+.9,W-.9)
-      if(!bot&&!hz.hitCool){hz.hitCool=1.5;notify('快递无人车已 P 偏让道！')}
+      if(!bot&&!hz.hitCool){hz.hitCool=1.5;notifyCar(k,'快递无人车已 P 偏让道！')}
      }
-     for(const q of cars)if(q!==k){
+     for(const q of cars)if(q!==k&&!q.eliminated){
       const ds=delta(q.s-s)
       if(ds>0&&ds<22&&abs(q.d-d)<2.8){
        const side=q.d>=0?1:-1
@@ -386,23 +490,23 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
      k.ignoreBumps=true
      if(prevUlt>=2.2&&k.ult<2.2){
       dropPinHaoFan(k)
-      if(!bot)notify('被迫黄袍加身！再来一份拼好饭！')
+      if(!bot)notifyCar(k,'被迫黄袍加身！再来一份拼好饭！')
      }
      // PinHaoFan group-order bonus: if item slot is empty when sprint ends, award a free random item!
      if(prevUlt>0&&k.ult<=0&&!timeTrial&&!k.item){
       k.item=1+Math.floor(Math.random()*4)
-      if(!bot){notify('拼好饭拼单成功！送你 '+items[k.item]);sound('item')}
+      if(!bot){notifyCar(k,'拼好饭拼单成功！送你 '+items[k.item]);sound('item')}
      }
     }else if(k.id===4){
      if(prevUlt>=2.55&&k.ult<2.55){k.ultBeat=2;triggerNiulaiSurge(k,2)}
      if(prevUlt>=1.35&&k.ult<1.35){k.ultBeat=3;triggerNiulaiSurge(k,3)}
     }else if(k.id===5){
      // Mamba 24 purple-gold shockwave: actively shoves flanking rivals aside!
-     for(const q of cars)if(q!==k&&abs(delta(q.s-s))<4.4&&abs(q.d-d)<3.6){
+     for(const q of cars)if(q!==k&&!q.eliminated&&abs(delta(q.s-s))<4.4&&abs(q.d-d)<3.6){
       const dir=q.d>=d?1:-1
       q.d=clamp(q.d+dir*dt*11,-W+.5,W-.5);q.lateral+=dir*dt*28;q.v*=.97;q.laughShake=max(q.laughShake,.45)
       if(!bot&&!k.ultBeat){
-       k.ultBeat=1;sound('kobeWave');vfx.triggerShake(.18,2.5)
+       k.ultBeat=1;sound('kobeWave');shakeCar(k,.18,2.5)
        const ku=at(s,d);vfx.emitBurst(ku.x,ku.y,ku.z,0xffca18,0x7632d6,16,7.4)
       }
      }
@@ -412,18 +516,35 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    }
 
    let curve=bend(s,8),next=bend(s+12,13)
-   let steer=Number(!!(key.ArrowRight||key.KeyD))-Number(!!(key.ArrowLeft||key.KeyA))
-   let throttle=bot||key.ArrowUp||key.KeyW
-   let brake=!bot&&(key.ArrowDown||key.KeyS)
-   let spaceNow=!bot&&!!key.Space
+   let steer=0,throttle=bot||finishedCruise,brake=false,spaceNow=false
+   if(!bot&&!finishedCruise){
+    if(splitScreen){
+     if(k.playerIdx===0){
+      steer=Number(!!key.KeyD)-Number(!!key.KeyA)
+      throttle=!!key.KeyW
+      brake=!!key.KeyS
+      spaceNow=!!(key.Space||key.ShiftLeft)
+     }else{
+      steer=Number(!!key.ArrowRight)-Number(!!key.ArrowLeft)
+      throttle=!!key.ArrowUp
+      brake=!!key.ArrowDown
+      spaceNow=!!(key.ShiftRight||key.Numpad0)
+     }
+    }else{
+     steer=Number(!!(key.ArrowRight||key.KeyD))-Number(!!(key.ArrowLeft||key.KeyA))
+     throttle=!!(key.ArrowUp||key.KeyW)
+     brake=!!(key.ArrowDown||key.KeyS)
+     spaceNow=!!key.Space
+    }
+   }
    let spaceJustPressed=spaceNow&&!k.wasSpace
    k.wasSpace=spaceNow
 
    const per=AI_PERSONAS[k.id]||AI_PERSONAS[0]
-   let vmax=bot?max(18.5,(30.2-i*.40+sin(i+elapsed*.53)*1.05)*per.pace*diff.aiSpeed+clamp((me.s-s)*.024*diff.rubber,-2.4,2.8*diff.rubber)-min(abs(next)*120,8)):topSpeed
+   let vmax=bot?max(18.5,(30.2-i*.40+sin(i+elapsed*.53)*1.05)*per.pace*diff.aiSpeed+clamp((leadHumanS-s)*.024*diff.rubber,-2.4,2.8*diff.rubber)-min(abs(next)*120,8)):(finishedCruise?topSpeed*.76:topSpeed)
 
-   if(k.bullet>0){
-    // Item #6 Bullet Bill Autopilot: razor-clean centerline cruise + invincible slam!
+   if(k.bullet>0||finishedCruise){
+    // Autopilot centerline cruise (Bullet Bus or post-finish 2P grace coasting)
     const dErr=-d,targetPsi=clamp(dErr*.16,-.45,.45)
     k.psi=mix(k.psi,targetPsi,min(1,dt*10))
     turn=clamp((targetPsi-k.psi)*4+next*14,-1,1)
@@ -441,7 +562,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(grassSc&&diff.aiSkill>=.65&&(k.boost>0||k.ult>0||k.shield>0)&&per.cutChance>.55){
      apexTarget=grassSc.side*(W+grassSc.extra*.42)
     }
-    for(let q of cars)if(q!==k&&q.s>s&&q.s-s<7&&abs(q.d-d)<veh.halfW*2+.2)apexTarget=d+(d<q.d?-2.0:2.0)
+    for(let q of cars)if(q!==k&&!q.eliminated&&q.s>s&&q.s-s<7&&abs(q.d-d)<veh.halfW*2+.2)apexTarget=d+(d<q.d?-2.0:2.0)
     for(const hz of hazards.list){
      const ds=delta(hz.s-s)
      if(ds>0&&ds<22&&abs(hz.d-d)<hz.halfW+veh.halfW+.55)apexTarget=hz.d>0?-2.5:2.5
@@ -456,7 +577,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     // Smart reactive AI item timing
     if(k.item){
      const threatened=shots.some(sh=>sh.life>0&&sh.target===k)||drones.some(dr=>dr.life>0&&dr.target===k)
-     const rivalBehind=cars.some(q=>q!==k&&delta(k.s-q.s)>2&&delta(k.s-q.s)<14&&abs(q.d-d)<2.8)
+     const rivalBehind=cars.some(q=>q!==k&&!q.eliminated&&delta(k.s-q.s)>2&&delta(k.s-q.s)<14&&abs(q.d-d)<2.8)
      if(k.item===2&&threatened)k.delay=0
      if(k.item===4&&!rivalBehind&&k.delay<.2)k.delay=.65
      if((k.delay-=dt)<0)useItem(k)
@@ -467,9 +588,9 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(steer){k.lastSteer=steer;k.lastSteerT=.18}
     else k.lastSteerT=max(0,k.lastSteerT-dt)
 
-    // 1. Campus Bike EXCLUSIVE Gimmick: tap Space on straight / no steer -> Bunny Hop over speed bumps & traps!
-    if(mode===1&&spaceJustPressed&&!steer&&k.lastSteerT<=0&&!k.driftDir&&!k.jump&&k.hopCool<=0&&v>7){
-     k.jump=.56;k.hopCool=1.85;k.hoppedObs=false;boost(k,.42);notify('单车兔跳越障！');sound('bell')
+    // 1. Campus Bike EXCLUSIVE Gimmick: tap drift/hop key on straight / no steer -> Bunny Hop!
+    if(kMode===1&&spaceJustPressed&&!steer&&k.lastSteerT<=0&&!k.driftDir&&!k.jump&&k.hopCool<=0&&v>7){
+     k.jump=.56;k.hopCool=1.85;k.hoppedObs=false;boost(k,.42);notifyCar(k,'单车兔跳越障！');sound('bell')
      const hu=at(s,d);vfx.emitLanding(hu.x,hu.y,hu.z,0x7cf7ff)
     }
     // 2. Smooth Arcade Drift State Machine (forgiving entry, counter-steer widening, crisp 3-tier Mini-Turbo!)
@@ -486,14 +607,13 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
       const baseDur=[0,.82,1.42,2.10][tier]*veh.driftBoost
       boost(k,baseDur)
       charge(k,[0,12,22,34][tier])
-      stats.driftBoosts++
-      notify(['','蓝火漂移加速！','橙火超级漂移！','紫火极限氮气！！'][tier])
+      carStats(k).driftBoosts++
+      notifyCar(k,['','蓝火漂移加速！','橙火超级漂移！','紫火极限氮气！！'][tier])
      }
      k.drift=0;k.driftDir=0;k.driftTier=0
     }
 
     // 3. Road Curvature Rotates Relative Heading psi when you DON'T steer!
-    // (In world space, not steering keeps your car going STRAIGHT -> drives straight into the outside wall on corners!)
     const roadCurvEffect=curve*v*dt
     k.psi-=roadCurvEffect
 
@@ -501,56 +621,50 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     const speedFactor=clamp(v/7.5,0,1)
     let yawRate=0
     if(k.driftDir){
-     // Arcade power-slide: inward steer carves tight apex, neutral tracks standard curve, counter-steer genuinely widens line!
      const baseDriftRate=mix(veh.turnRate,1.75,.5)*handling
      const mod=steer===k.driftDir?1.02:steer===-k.driftDir?-.45:.42
      yawRate=k.driftDir*baseDriftRate*mod
-     // Charge drift turbo smoothly (deep inside fastest, neutral & counter-steer still build charge!)
      const drvMult=(k.id===4?(k.ult>0?2.1:1.25):1)*veh.driftCharge
      const steerCharge=steer===k.driftDir?1.45:steer===-k.driftDir?.82:1.08
      k.drift=min(2.2,k.drift+dt*drvMult*steerCharge)
      const newTier=k.drift>DRIFT_TIERS[2]?3:k.drift>DRIFT_TIERS[1]?2:k.drift>=DRIFT_TIERS[0]?1:0
-     if(newTier>k.driftTier){k.driftTier=newTier;sound('drift'+newTier);haptic(12)}
+     if(newTier>k.driftTier){k.driftTier=newTier;sound('drift'+newTier);if(!splitScreen)haptic(12)}
      charge(k,dt*15)
      turn=k.driftDir*.72+steer*.38
     }else{
-     // Pure manual grip steering (bike turns sharpest, kart rewards drifting on tight 90° bends!)
-     yawRate=steer*veh.turnRate*handling*(mode===1?1.08:1.0)
+     yawRate=steer*veh.turnRate*handling*(kMode===1?1.08:1.0)
      turn=steer
     }
     if(k.laughShake>0)yawRate+=sin(elapsed*26)*1.35
-    if(!k.jump&&!k.ignoreBumps)yawRate+=k.road.steer*(mode===1?3.8:2.4)
+    if(!k.jump&&!k.ignoreBumps)yawRate+=k.road.steer*(kMode===1?3.8:2.4)
 
     k.psi+=yawRate*speedFactor*dt
     if(k.driftDir){
-     // Keep drift velocity heading inside controllable 25 deg arcade envelope (while visual tail-slip still looks dramatic!)
      if(k.psi*k.driftDir>.44)k.psi=k.driftDir*.44
      else if(k.psi*k.driftDir<-.24)k.psi=-k.driftDir*.24
     }else if(!steer&&abs(curve)<.008&&abs(k.psi)<.14){
-     // Subtle straight-line caster centering ONLY on straightaways (never turns corners for you!)
      k.psi=mix(k.psi,0,min(1,dt*1.6))
     }
     k.psi=clamp(k.psi,-.88,.88)
-    // Gentle Doubao P-smooth anti-spin damping while her ult is active
     if(k.id===2&&k.ult>0)k.psi=mix(k.psi,0,min(1,dt*2.4))
 
-    if(!timeTrial&&cars.some(q=>q!==k&&q.s-s>2&&q.s-s<13&&abs(q.d-d)<1.67)){
+    if(!timeTrial&&v>8&&cars.some(q=>q!==k&&!q.eliminated&&q.s-s>2&&q.s-s<13&&abs(q.d-d)<1.67)){
      k.draft+=dt
-     if(k.draft>1.0){boost(k,.92);charge(k,16);notify('尾流弹射！');k.draft=-1}
+     if(k.draft>1.0){boost(k,.92);charge(k,16);notifyCar(k,'尾流弹射！');k.draft=-1}
     }else k.draft=max(0,k.draft-dt*1.3)
 
     // Signature BUPT Shuttle Bus 1.6x Mega-Slipstream Draft!
-    const bus=hazards.list.find(h=>h.kind==='bus'&&delta(h.s-s)>3.5&&delta(h.s-s)<23&&abs(h.d-d)<2.3)
+    const bus=v>8?hazards.list.find(h=>h.kind==='bus'&&delta(h.s-s)>3.5&&delta(h.s-s)<23&&abs(h.d-d)<2.3):null
     if(bus){
      k.busDraft+=dt*1.6
-     if(k.busDraft>1.0){boost(k,1.55);charge(k,22);notify('🚌 蹭到北邮校车巨型尾流！');sound('busDraft');ach('bus_surfer');k.busDraft=-1.2}
+     if(k.busDraft>1.0){boost(k,1.55);charge(k,22);notifyCar(k,'🚌 蹭到北邮校车巨型尾流！');sound('busDraft');ach('bus_surfer');k.busDraft=-1.2}
     }else k.busDraft=max(0,k.busDraft-dt*1.3)
    }
 
    k.turn=mix(k.turn,turn,min(1,dt*10))
 
    // Apply velocity components along & across track from TRUE heading angle k.psi!
-   const driftSlide=(!bot&&k.driftDir&&k.bullet<=0)?(-k.driftDir*v*(mode===1?.015:.045)*min(1,k.drift*2.5)):0
+   const driftSlide=(!bot&&!finishedCruise&&k.driftDir&&k.bullet<=0)?(-k.driftDir*v*(kMode===1?.015:.045)*min(1,k.drift*2.5)):0
    const vxAcross=v*sin(k.psi)+driftSlide
    const vsAlong=v*max(.28,cos(k.psi))
    k.lateral=mix(k.lateral,vxAcross,min(1,dt*12))
@@ -558,10 +672,10 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
 
    // Grass Boost-Cut shortcut reward when cutting inside WITH boost/ult/jump/bullet!
    if(inGrassCut&&(k.boost>0||k.ult>0||k.jump>0||k.bullet>0)){
-    if(!bot&&!k.shortcutCool){k.shortcutCool=3.0;charge(k,16);notify('🌿 '+grassSc.name+' 切弯成功！');sound('shortcut');ach('shortcut_pro')}
+    if(!bot&&!k.shortcutCool){k.shortcutCool=3.0;charge(k,16);notifyCar(k,'🌿 '+grassSc.name+' 切弯成功！');sound('shortcut');ach('shortcut_pro')}
    }
 
-   // Smooth Wall-Slide Collision (aligns chassis parallel to barrier instead of reverse-snapping into ping-pong!)
+   // Smooth Wall-Slide Collision
    if(k.d<minD||k.d>maxD){
     const wallSign=k.d>maxD?1:-1
     const impactAngle=max(0,wallSign*k.psi)
@@ -580,39 +694,37 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
      const keep=mix(min(.94,baseKeep+.28),baseKeep,sev)
      k.v*=keep;k.bump=.42
      if(!bot&&keep<.92){
-      sound('hit');vfx.triggerShake(.12+sev*.18,0)
+      sound('hit');shakeCar(k,.12+sev*.18,0)
       if(sev>.4&&k.coins>0)k.coins=max(0,k.coins-1)
       const wu=at(s,k.d);vfx.emitBurst(wu.x,wu.y,wu.z,0xffdf4a,0x38f2ff,10,5.2)
-      if(sev>.35&&keep<.78)notify('撞墙减速！提前入漂过弯更顺')
+      if(sev>.35&&keep<.78)notifyCar(k,'撞墙减速！提前入漂过弯更顺')
      }
     }else if(k.bullet<=0&&wallSign*k.psi>.03){
      k.v=max(0,k.v-dt*4.5)
     }
    }
 
-   // Speed & Acceleration with STRONG 3-Vehicle Contrast + Night Reverse +4% Midnight Rush + Golden Ginkgo Coins (+1% each up to +8%)!
+   // Speed & Acceleration with STRONG 3-Vehicle Contrast + Night Reverse +4% Midnight Rush + Golden Ginkgo Coins
    vmax=vmax*veh.speedMult*(c.night?1.04:1)*(1+k.coins*.01)
    if(k.shrink>0)vmax*=.76
    if(inGrassCut){
     if(k.boost>0||k.ult>0||k.jump>0||k.bullet>0)vmax*=1.12
     else vmax*=.56
    }else if(off&&!k.ignoreBumps)vmax*=.72
-   if(k.boost)vmax+=(mode===0?14.5:11.5)
+   if(k.boost)vmax+=(kMode===0?14.5:11.5)
    if(k.ult>0)vmax+=[7.5,14.0,7.0,10.0,9.0,13.0][k.id]
    if(k.bullet>0)vmax+=17.5
-   if(!bot&&abs(k.psi)>.45&&!k.driftDir&&!k.boost&&k.bullet<=0)vmax*=(mode===1?.96:.89)
+   if(!bot&&abs(k.psi)>.45&&!k.driftDir&&!k.boost&&k.bullet<=0)vmax*=(kMode===1?.96:.89)
 
    if((brake||k.spin)&&k.bullet<=0){
     k.v=max(0,k.v-dt*(brake?30:8))
-    // E-Scooter regenerative braking subtly recharges ultimate energy!
-    if(mode===2&&!bot&&brake&&k.v>4)charge(k,dt*10)
+    if(kMode===2&&!bot&&brake&&k.v>4)charge(k,dt*10)
    }else if(throttle||k.boost||k.ult>0||k.bullet>0){
     const baseAccel=bot?13.2:(k.id===5?18.5:14.2)
-    const eSurge=(mode===2&&!bot&&k.v<16)?1.18:1
-    const accel=k.bullet>0?54:k.boost||k.ult>0?(mode===2?42:35):baseAccel*veh.accelMult*eSurge
+    const eSurge=(kMode===2&&!bot&&k.v<16)?1.18:1
+    const accel=k.bullet>0?54:k.boost||k.ult>0?(kMode===2?42:35):baseAccel*veh.accelMult*eSurge
     k.v+=clamp(vmax-k.v,-20*dt,accel*dt)
    }else k.v=max(0,k.v-dt*10)
-   // Bridge slope physics: gentle downhill rush & subtle uphill load on Shahe Twin Lakes Arch Bridge!
    if(c.grade&&k.bullet<=0&&k.v>3)k.v=max(0,k.v-c.grade(k.s)*16*dt)
    if(bot&&elapsed<i*.06)k.v=0
 
@@ -621,15 +733,15 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    // Precision Narrow Apex Jump Ramp Shortcuts!
    for(const sc of shortcuts)if(sc.type==='ramp'&&!k.jump&&abs(delta(sc.s-k.s))<2.8&&abs(k.d-sc.d)<1.45){
     k.jump=.92;boost(k,1.55);charge(k,20)
-    if(!bot){notify('🚀 '+sc.name+' 飞跃捷径！');sound('shortcut');ach('shortcut_pro')}
+    if(!bot){notifyCar(k,'🚀 '+sc.name+' 飞跃捷径！');sound('shortcut');ach('shortcut_pro')}
    }
 
-   // Golden Ginkgo Coin pickup (guides clean apex lines & boosts top speed up to +8%!)
+   // Golden Ginkgo Coin pickup
    for(const cn of coins)if(cn.cool<=0&&abs(delta(cn.s-k.s))<1.55&&abs(k.d-cn.d)<1.45){
     cn.cool=16
     k.coins=min(8,k.coins+1);charge(k,6)
     if(!bot){
-     stats.coins=k.coins;sound('coin')
+     carStats(k).coins=k.coins;sound('coin')
      const cu=at(cn.s,cn.d);vfx.emitBurst(cu.x,cu.y+.6,cu.z,0xffdf28,0xfff8b0,8,4.6)
      if(k.coins===8)ach('coin_hoarder')
     }
@@ -639,10 +751,10 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    for(let a of track.pads)if(abs(delta(a.s-k.s))<2.2&&abs(a.off-k.d)<1.95&&k.boost<.45){
     boost(k,1.25);charge(k,18)
     if(a.jump)k.jump=.84
-    if(!bot)notify(a.jump?'腾空飞跃！':'5G 加速带！')
+    if(!bot)notifyCar(k,a.jump?'腾空飞跃！':'5G 加速带！')
    }
 
-   // Mario Kart Item Boxes with Rank-Weighted Drop Odds & 0.65s Roulette Spin!
+   // Item Boxes with Rank-Weighted Drop Odds & 0.65s Roulette Spin!
    if(!timeTrial&&!k.item&&k.rolling<=0){
     const pickR=k.id===2?1.95:1.5
     for(let b of track.drops)if(b.cool<=0&&abs(delta(b.s-k.s))<1.4&&abs(k.d-b.off)<pickR){
@@ -661,14 +773,14 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     const ds=abs(delta(hz.s-k.s)),dd=abs(hz.d-k.d)
     if(ds<hz.halfL+hzPadL&&dd<hz.halfW+hzPadW){
      if(k.jump>0&&hz.kind==='bot'){
-      if(!bot&&!hz.hitCool){hz.hitCool=1.2;k.hoppedObs=true;boost(k,mode===1?.78:.45);charge(k,14);notify('🐇 飞跃快递无人车！');if(mode===1)ach('bike_hopper')}
+      if(!bot&&!hz.hitCool){hz.hitCool=1.2;k.hoppedObs=true;boost(k,kMode===1?.78:.45);charge(k,14);notifyCar(k,'🐇 飞跃快递无人车！');if(kMode===1)ach('bike_hopper')}
       continue
      }
      const powerHit=k.bullet>0||k.shield>0||((k.id===3||k.id===5)&&k.ult>0)
      if(powerHit){
       if(hz.kind==='bot'){
        hz.spin=.75;hz.d=clamp(hz.d+(hz.d>=k.d?2.4:-2.4),-W+.9,W-.9)
-       if(!bot&&!hz.hitCool){hz.hitCool=1.0;notify('💥 撞飞校园快递无人车！');sound('boost')}
+       if(!bot&&!hz.hitCool){hz.hitCool=1.0;notifyCar(k,'💥 撞飞校园快递无人车！');sound('boost')}
       }else{
        const dir=k.d>=hz.d?1:-1;k.d=clamp(hz.d+dir*(hz.halfW+hzPadW+.18),-wallLim,wallLim)
       }
@@ -677,27 +789,25 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
       k.d=clamp(hz.d+dir*(hz.halfW+hzPadW+.16),-wallLim,wallLim)
       k.bump=.55
       if(hz.kind==='bot')hit(k,'撞上校园快递无人车！可兔跳或大招化解！')
-      else{k.v*=.52;if(!bot){notify('🚌 撞上北邮校车！跟车尾可蹭巨型尾流！');sound('hit')}}
+      else{k.v*=.52;if(!bot){notifyCar(k,'🚌 撞上北邮校车！跟车尾可蹭巨型尾流！');sound('hit')}}
      }
     }
    }
 
-   // Traps (Ginkgo leaves, Meituan PinHaoFan bento, or Niulai's low-poly square "半导体" stone!)
+   // Traps
    for(let a of traps)if(a.life>0&&!(a.lob>0)&&abs(delta(a.s-k.s))<.45+hl*.74&&abs(k.d-a.d)<.46+hw){
     if(k.jump>0){
-     if(mode===1&&!bot&&!k.hoppedObs){k.hoppedObs=true;boost(k,.72);charge(k,12);notify('单车精准兔跳越过陷阱！');ach('bike_hopper')}
+     if(kMode===1&&!bot&&!k.hoppedObs){k.hoppedObs=true;boost(k,.72);charge(k,12);notifyCar(k,'单车精准兔跳越过陷阱！');ach('bike_hopper')}
      continue
     }
     const msg=a.kind==='rock'?'踩到牛来的绊倒体（半导体）石头！':a.kind==='bento'?'偷吃美团袋鼠的拼好饭！吃撑打滑了！':'踩到银杏大滑坡！'
     const tu=at(a.s,a.d);vfx.emitBurst(tu.x,tu.y,tu.z,a.kind==='rock'?0x9aa2ad:0xf5b818,0xffdc42,16,6.4)
     hit(k,msg);a.life=0
    }
-   // Campus Bike bunny-hop bonus over physical speed bumps!
-   if(mode===1&&!bot&&k.jump>0&&!k.hoppedObs&&c.bumpAt&&c.bumpAt(k.s,k.d)>.02){
-    k.hoppedObs=true;boost(k,.65);charge(k,10);notify('兔跳越过减速带！');ach('bike_hopper')
+   if(kMode===1&&!bot&&k.jump>0&&!k.hoppedObs&&c.bumpAt&&c.bumpAt(k.s,k.d)>.02){
+    k.hoppedObs=true;boost(k,.65);charge(k,10);notifyCar(k,'兔跳越过减速带！');ach('bike_hopper')
    }
 
-   // Suspension + vehicle-specific speed-bump slowdown (Electric scooter ignores bump slowdown; Meituan kangaroo cuts slowdown in half!)
    k.road.update(k,dt)
    if(k.road.bumpHit>.25&&!k.bumpSlow&&!k.jump&&!k.ignoreBumps){
     const slow=k.id===3?mix(veh.bumpSlow,1,.5):veh.bumpSlow
@@ -705,58 +815,65 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     if(!bot)sound('bump')
    }
 
-   if(k.s>=L*laps&&!k.finish)k.finish=elapsed
-   if(!bot){const kmh=Math.round(k.v*3.6);if(kmh>stats.maxKmh)stats.maxKmh=kmh}
+   if(!elimination&&k.s>=L*laps&&!k.finish)k.finish=elapsed
+   if(!bot){const kmh=Math.round(k.v*3.6);const st=carStats(k);if(kmh>st.maxKmh)st.maxKmh=kmh}
   }
 
   for(let a of shots){
    a.s+=dt*56;a.d=mix(a.d,a.target.d,dt*6);a.life-=dt
    let u=at(a.s,a.d);a.q.position.set(u.x,u.y+1+sin(elapsed*12)*.25,u.z)
    if(a.target===me&&warnCool<=0){sound('warn');warnCool=.52}
+   if(p2&&a.target===p2&&warnCool2<=0){sound('warn');warnCool2=.52}
+   if(a.target.eliminated){a.life=0;continue}
    if(delta(a.target.s-a.s)<1.55){
-    // Classic Tail-Hold Defense: holding Ginkgo Leaves (item===4) intercepts 1 incoming 404 tracking shot!
     if(a.target.item===4&&a.target.bullet<=0){
      a.target.item=0;a.life=0
      vfx.emitBurst(u.x,u.y+.6,u.z,0xffdf28,0x38f2ff,18,6.8)
-     if(!a.target.i){notify('车尾银杏叶挡下 404 信号弹！');sound('item');vfx.triggerShake(.14,1.2)}
-     else if(!a.owner.i)notify('信号弹被对手车尾银杏叶挡下！')
+     if(a.target.isHuman){notifyCar(a.target,'车尾银杏叶挡下 404 信号弹！');sound('item');shakeCar(a.target,.14,1.2)}
+     if(a.owner.isHuman)notifyCar(a.owner,'信号弹被对手车尾银杏叶挡下！')
     }else{
      hit(a.target,'校园网 404 断线啦！');a.life=0
-     if(!a.owner.i)notify('404 信号弹命中！')
+     if(a.owner.isHuman)notifyCar(a.owner,'404 信号弹命中！')
     }
    }
   }
-  // Update Mario Kart Blue-Shell Patrol Drones ("导员查寝无人机")!
+  // Patrol Drones ("导员查寝无人机")
   for(const d of drones){
    d.life-=dt
    for(const r of d.dr.rotors)r.rotation.y+=dt*28
    d.dr.siren.scale.setScalar(.85+.35*sin(elapsed*24))
    if(d.state==='chase'){
-    const leader=[...cars].sort((a,b)=>b.s-a.s)[0]
-    if(leader!==d.owner)d.target=leader
+    const activeList=cars.filter(a=>!a.eliminated)
+    const leader=[...activeList].sort((a,b)=>b.s-a.s)[0]
+    if(leader&&leader!==d.owner)d.target=leader
+    if(!d.target||d.target.eliminated){d.life=0;continue}
     d.s+=dt*74
     d.d=mix(d.d,d.target.d*.6,dt*5)
     const u=at(d.s,d.d)
     d.dr.q.position.set(u.x,u.y+2.1+.25*sin(elapsed*14),u.z)
     if(d.target===me&&delta(d.target.s-d.s)<55&&blueWarnCool<=0){sound('blueWarn');blueWarnCool=.36}
+    if(p2&&d.target===p2&&delta(d.target.s-d.s)<55&&blueWarnCool2<=0){sound('blueWarn');blueWarnCool2=.36}
     if(abs(delta(d.target.s-d.s))<2.4){d.state='hover';d.hover=.95}
    }else{
     d.hover-=dt
     if(d.target===me&&blueWarnCool<=0){sound('blueWarn');blueWarnCool=.24}
+    if(p2&&d.target===p2&&blueWarnCool2<=0){sound('blueWarn');blueWarnCool2=.24}
     const u=at(d.target.s,d.target.d)
     const ang=elapsed*12
     d.dr.q.position.set(u.x+cos(ang)*.95,u.y+2.75+max(0,d.hover)*.8,u.z+sin(ang)*.95)
     if(d.hover<=0){
      sound('blueBoom');d.life=0
      vfx.emitBurst(u.x,u.y+.6,u.z,0xff2b56,0x38f2ff,28,9.5)
-     if(abs(delta(me.s-d.target.s))<22)vfx.triggerShake(.38,3.2)
+     if(abs(delta(me.s-d.target.s))<22)shakeCar(me,.38,3.2)
+     if(p2&&abs(delta(p2.s-d.target.s))<22)shakeCar(p2,.38,3.2)
      for(const q of cars){
+      if(q.eliminated)continue
       if(abs(delta(q.s-d.target.s))<4.8&&abs(q.d-d.target.d)<4.0){
-       if(q.jump>0&&q===d.target){if(!q.i)notify('✨ 极限起跳躲过导员查寝！');continue}
+       if(q.jump>0&&q===d.target){if(q.isHuman)notifyCar(q,'✨ 极限起跳躲过导员查寝！');continue}
        hit(q,'🚨 导员查寝突击！第 1 名被精准抓包！',true)
       }
      }
-     if(!d.owner.i&&d.target!==me)notify('🚨 导员查寝无人机精准爆破第 1 名！')
+     if(d.owner.isHuman&&d.target!==d.owner)notifyCar(d.owner,'🚨 导员查寝无人机精准爆破第 1 名！')
     }
    }
   }
@@ -771,16 +888,15 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
     a.q.rotation.y+=dt*9
    }
   }
-  // Close-range flyby whoosh when speeding past rivals or BUPT Shuttle Bus
   if(whooshCool<=0&&me.v>20){
-   const closeRival=cars.some(q=>q!==me&&abs(delta(q.s-me.s))<2.8&&abs(q.d-me.d)<3.2&&abs(q.v-me.v)>4)
+   const closeRival=cars.some(q=>q!==me&&!q.eliminated&&abs(delta(q.s-me.s))<2.8&&abs(q.d-me.d)<3.2&&abs(q.v-me.v)>4)
    const closeBus=hazards.list.some(h=>h.kind==='bus'&&abs(delta(h.s-me.s))<4.5&&abs(h.d-me.d)<3.4)
    if(closeRival||closeBus){sound('whoosh');whooshCool=1.8}
   }
   for(let arr of [traps,shots])for(let j=arr.length-1;j>=0;j--)if(arr[j].life<=0)p.remove(arr.splice(j,1)[0].q)
   for(let j=drones.length-1;j>=0;j--)if(drones[j].life<=0)p.remove(drones.splice(j,1)[0].dr.q)
 
-  for(let k of cars)for(let q of cars)if(k.i<q.i&&abs(delta(k.s-q.s))<(carL(k)+carL(q))*.88&&abs(k.d-q.d)<(carW(k)+carW(q))&&!k.jump&&!q.jump){
+  for(let k of cars)for(let q of cars)if(k.i<q.i&&!k.eliminated&&!q.eliminated&&abs(delta(k.s-q.s))<(carL(k)+carL(q))*.88&&abs(k.d-q.d)<(carW(k)+carW(q))&&!k.jump&&!q.jump){
    let dir=k.d>q.d?1:-1
    const kHeavy=k.bullet>0||(k.id===3&&k.ult>0)||(k.id===5&&k.ult>0)
    const qHeavy=q.bullet>0||(q.id===3&&q.ult>0)||(q.id===5&&q.ult>0)
@@ -794,29 +910,88 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    else if(q.shield&&!k.shield)hit(k,'撞上防火墙！')
   }
 
-  ;[...cars].sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:b.s-a.s).forEach((k,idx)=>k.rank=idx+1)
-  if(me.s>=L*(prevLap+1)){
-   prevLap++;lapTimes.push(elapsed-lastLap);lastLap=elapsed
-   if(prevLap<laps){notify(prevLap===laps-1?'最后一圈！冲刺！':'第 '+(prevLap+1)+' 圈');sound('go')}
-   else{ended=true;sound('finish')}
+  if(elimination){
+   const activeCars=cars.filter(k=>!k.eliminated).sort((a,b)=>b.s-a.s)
+   activeCars.forEach((k,idx)=>k.rank=idx+1)
+   if(me.s>=L*(prevLap+1)){
+    prevLap++;lapTimes.push(elapsed-lastLap);lastLap=elapsed
+    notifyCar(me,'第 '+(prevLap+1)+' 圈')
+   }
+   elimTimer-=dt
+   const aliveN=activeCars.length
+   if(elimTimer<=5.0&&elimTimer>0&&me.rank===aliveN){
+    const tickSec=Math.ceil(elimTimer)
+    if(tickSec<elimLastTick){elimLastTick=tickSec;sound('elimTick')}
+   }
+   if(elimTimer<=0&&aliveN>1){
+    eliminateCar(activeCars[aliveN-1])
+   }
+  }else if(splitScreen){
+   ;[...cars].sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:a.finish?-1:b.finish?1:b.s-a.s).forEach((k,idx)=>k.rank=idx+1)
+   if(me.s>=L*(prevLap+1)&&prevLap<laps){
+    prevLap++;lapTimes.push(elapsed-lastLap);lastLap=elapsed
+    if(prevLap<laps){notifyCar(me,prevLap===laps-1?'最后一圈！冲刺！':'第 '+(prevLap+1)+' 圈');sound('go')}
+    else{
+     if(!me.finish)me.finish=elapsed
+     if(p2&&!p2.finish){
+      if(splitWinnerFirst<0){splitWinnerFirst=0;splitGrace=10.0}
+      notifyCar(me,'P1 冲线完赛！等待 P2 冲线')
+      notifyCar(p2,'P1 已冲线！10 秒内冲刺过线！')
+      sound('go')
+     }
+    }
+   }
+   if(p2&&p2.s>=L*(p2.prevLap+1)&&p2.prevLap<laps){
+    p2.prevLap++;lapTimes2.push(elapsed-p2.lastLap);p2.lastLap=elapsed
+    if(p2.prevLap<laps){notifyCar(p2,p2.prevLap===laps-1?'最后一圈！冲刺！':'第 '+(p2.prevLap+1)+' 圈');sound('go')}
+    else{
+     if(!p2.finish)p2.finish=elapsed
+     if(!me.finish){
+      if(splitWinnerFirst<0){splitWinnerFirst=1;splitGrace=10.0}
+      notifyCar(p2,'P2 冲线完赛！等待 P1 冲线')
+      notifyCar(me,'P2 已冲线！10 秒内冲刺过线！')
+      sound('go')
+     }
+    }
+   }
+   if(splitWinnerFirst>=0&&!(me.finish&&p2&&p2.finish)){
+    splitGrace=max(0,splitGrace-dt)
+   }
+   if((me.finish&&p2&&p2.finish)||(splitWinnerFirst>=0&&splitGrace<=0)){
+    ended=true;sound('finish')
+   }
+  }else{
+   ;[...cars].sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:b.s-a.s).forEach((k,idx)=>k.rank=idx+1)
+   if(me.s>=L*(prevLap+1)){
+    prevLap++;lapTimes.push(elapsed-lastLap);lastLap=elapsed
+    if(prevLap<laps){notify(prevLap===laps-1?'最后一圈！冲刺！':'第 '+(prevLap+1)+' 圈');sound('go')}
+    else{ended=true;sound('finish')}
+   }
   }
  }
 
  function place(t,dt){
   for(let k of cars){
    let model=k.model,v=at(k.s,k.d),road=k.road
-   model.root.visible=!k.i||abs(delta(k.s-me.s))<175
+   if(k.eliminated){
+    model.root.visible=k.elimFade>.04&&(abs(delta(k.s-me.s))<175||(p2&&abs(delta(k.s-p2.s))<175))
+    if(!model.root.visible)continue
+    if(k.elimMat)k.elimMat.opacity=clamp(k.elimFade*.55,0,.55)
+    model.root.position.set(v.x,v.y+.022+road.height,v.z)
+    model.root.rotation.y=v.angle-k.visPsi
+    model.p.scale.setScalar(.72+.28*k.elimFade)
+    continue
+   }
+   const nearHuman=k.isHuman||abs(delta(k.s-me.s))<175||(p2&&abs(delta(k.s-p2.s))<175)
+   model.root.visible=nearHuman
    if(!model.root.visible)continue
    let air=k.jump?sin(k.jump/(k.jump>.6?.84:.56)*PI)*(k.jump>.6?1.75:1.15):(k.driftHop?sin(k.driftHop/.14*PI)*.24:0)
    model.root.position.set(v.x,v.y+.022+road.height,v.z)
-   // Smoothly interpolate visual yaw & progressive drift tail-slip so wall contacts and drift entry/exit never snap!
    k.visPsi=mix(k.visPsi,k.psi,min(1,dt*18))
    const targetSlip=k.driftDir?(-k.driftDir*(.22+min(.10,k.drift*.06))):0
    k.visSlip=mix(k.visSlip,targetSlip,min(1,dt*11))
    model.root.rotation.y=v.angle-k.visPsi+k.visSlip-tau*k.spin/.66+(k.laughShake>0?sin(t*36)*.14:0)
-   // Pass safe clone lateral clearance into model animate so Nailong clones never clip into walls!
    model.animate(t+k.i,k.turn,!!k.boost||k.bullet>0,k.shield,air,ended||k.ult>0?1:0,0,k.s,road,k.ult,W-abs(k.d))
-   // Mario Kart Lightning shrink scale (0.58x mini-kart!) & Bullet Bill glowing bus shell!
    if(k.shrink>0)model.p.scale.multiplyScalar(.58)
    k.busShell.visible=k.bullet>0
    k.tailLeaf.visible=k.item===4&&k.bullet<=0
@@ -833,22 +1008,23 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    }
    // 3D Spatial Drift Sparks / Smoke, Rubber Skid Marks, Slipstream Streaks, Rain Spray & Boost Trails!
    k.fxTimer-=dt
-   if(k.fxTimer<=0&&(!k.i||abs(delta(k.s-me.s))<48)){
+   const nearFx=k.isHuman||abs(delta(k.s-me.s))<48||(p2&&abs(delta(k.s-p2.s))<48)
+   if(k.fxTimer<=0&&nearFx){
     k.fxTimer=.042
     const yaw=v.angle-k.visPsi+k.visSlip
     const fxv=sin(yaw),fzv=cos(yaw),rxv=fzv,rzv=-fxv
     if(k.driftDir&&k.drift>.10&&!k.jump){
-     vfx.emitDrift(v.x,v.y,v.z,fxv,fzv,rxv,rzv,k.driftTier,k.i?1:2)
-     vfx.addSkid(v.x,v.y,v.z,fxv,fzv,rxv,rzv,yaw,mode?.22:.64)
+     vfx.emitDrift(v.x,v.y,v.z,fxv,fzv,rxv,rzv,k.driftTier,k.isHuman?2:1)
+     vfx.addSkid(v.x,v.y,v.z,fxv,fzv,rxv,rzv,yaw,k.vehMode?.22:.64)
     }else if(k.spin>0&&!k.jump){
-     vfx.addSkid(v.x,v.y,v.z,fxv,fzv,rxv,rzv,yaw,mode?.22:.64)
+     vfx.addSkid(v.x,v.y,v.z,fxv,fzv,rxv,rzv,yaw,k.vehMode?.22:.64)
     }else if(k.boost>0||k.ult>0||k.bullet>0){
      vfx.emitBoost(v.x,v.y,v.z,fxv,fzv,k.ult>0?flameHex[k.id]:0x38f2ff)
     }
-    if(!k.i&&(k.draft>.12||k.busDraft>.12)){
+    if(k.isHuman&&(k.draft>.12||k.busDraft>.12)){
      vfx.emitSlipstream(v.x,v.y,v.z,fxv,fzv,rxv,rzv,k.busDraft>k.draft)
     }
-    if(!k.i&&weather===1&&k.v>14&&!k.jump){
+    if(k.isHuman&&weather===1&&k.v>14&&!k.jump){
      vfx.emitSplash(v.x,v.y,v.z,fxv,fzv,rxv,rzv)
     }
    }
@@ -876,14 +1052,23 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
  }
 
  function standings(){
-  const sorted=[...cars].sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:b.s-a.s)
+  if(elimination){
+   const alive=cars.filter(k=>!k.eliminated).sort((a,b)=>b.s-a.s)
+   const out=cars.filter(k=>k.eliminated).sort((a,b)=>a.elimRank-b.elimRank)
+   const ordered=[...alive,...out]
+   return ordered.map((k,idx)=>({
+    id:k.id,rank:k.eliminated?k.elimRank:(idx+1),me:!k.i,p2:k.playerIdx===1,
+    time:k.eliminated?k.elimTime:elapsed,finished:!k.eliminated,eliminated:!!k.eliminated,elimTime:k.elimTime||0
+   }))
+  }
+  const sorted=[...cars].sort((a,b)=>a.finish&&b.finish?a.finish-b.finish:a.finish?-1:b.finish?1:b.s-a.s)
   let prev=0
   return sorted.map((k,idx)=>{
    const rem=max(0,L*laps-k.s)
    const raw=k.finish||(elapsed+max(.08,rem/max(19,k.v||24)))
    const est=idx?max(prev+.06,raw):raw
    prev=est
-   return {id:k.id,rank:idx+1,me:!k.i,time:est,finished:!!k.finish}
+   return {id:k.id,rank:idx+1,me:!k.i,p2:k.playerIdx===1,time:est,finished:!!k.finish}
   })
  }
 
@@ -904,6 +1089,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
    if(slotIdx<0){k.model.root.visible=false;continue}
    const sl=slots[slotIdx],v=at(sl.s,sl.d)
    k.model.root.visible=true
+   if(k.elimMat)k.elimMat.opacity=.85
    k.busShell.visible=false
    k.tailLeaf.visible=false
    k.model.p.scale.setScalar(1)
@@ -928,6 +1114,7 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   vfx.dispose()
   coinGeo.dispose();coinMat.dispose()
   if(ghostMat)ghostMat.dispose()
+  for(const em of elimMats)em.dispose()
   // Safely reclaim per-race geometries created dynamically inside p while preserving shared module primitives
   const seenGeo=new Set()
   p.traverse(o=>{
@@ -937,26 +1124,59 @@ export function race(world,c,track,who,notify,sound,mode=0,gameMode=0,ghostData=
   })
  }
 
+ function getCameraImpulse(playerIdx=0){
+  if(playerIdx===1){
+   if(shake2Amp<=.002&&fov2Kick<=.05)return {x:0,y:0,roll:0,fov:0}
+   return {
+    x:sin(shake2Time*58)*shake2Amp*.42,
+    y:cos(shake2Time*71)*shake2Amp*.36,
+    roll:sin(shake2Time*47)*shake2Amp*.07,
+    fov:fov2Kick
+   }
+  }
+  return vfx.getCameraImpulse()
+ }
+
  return {
-  p,me,cars,advance,place,standings,hazards,vfx,coins,shots,drones,shortcuts,arrangePodium,animatePodium,dispose,
+  p,me,p2,cars,advance,place,standings,hazards,vfx,coins,shots,drones,shortcuts,arrangePodium,animatePodium,dispose,
+  elimination,splitScreen,elimLog,
   get podiumAnchor(){return podiumAnchor},
   get nearBus(){return hazards.list.some(h=>h.kind==='bus'&&delta(h.s-me.s)>3&&delta(h.s-me.s)<28&&abs(h.d-me.d)<3.5)},
   get surfaceState(){return {type:c.surfaceType?c.surfaceType(me.s,me.d):'asphalt',off:abs(me.d)>W+.08}},
-  getCameraImpulse:()=>vfx.getCameraImpulse(),
+  getCameraImpulse,
+  getPlayerNotice:(playerIdx=0)=>{
+   const k=playerIdx===1?p2:me
+   return k&&k.noticeTime>0?k.notice:''
+  },
+  hasIncomingShot:(playerIdx=0)=>{
+   const k=playerIdx===1?p2:me
+   return !!k&&shots.some(a=>a.life>0&&a.target===k)
+  },
+  hasIncomingBlue:(playerIdx=0)=>{
+   const k=playerIdx===1?p2:me
+   return !!k&&drones.some(d=>d.life>0&&d.target===k)
+  },
   ghostIsBenchmark:!!(ghostData&&ghostData.benchmark),
   ghostIsChallenge:!!(ghostData&&ghostData.challenge),
-  use:(holdBack=false)=>useItem(me,holdBack),
-  useUlt:()=>useUlt(me),
-  lapTimes,timeTrial,ghostRec,stats,
+  use:(holdBack=false,playerIdx=0)=>useItem(playerIdx===1?p2:me,holdBack),
+  useUlt:(playerIdx=0)=>useUlt(playerIdx===1?p2:me),
+  lapTimes,lapTimes2,timeTrial,ghostRec,stats,stats2,
   get ghostPos(){return ghostState},
   get incomingShot(){return shots.some(a=>a.life>0&&a.target===me)},
   get incomingBlue(){return drones.some(d=>d.life>0&&d.target===me)},
   get lightningFlash(){return lightningFlash},
   get cornerAhead(){return bend(me.s+26,20)},
-  get finalLap(){return prevLap>=laps-1},
+  get finalLap(){return elimination?false:prevLap>=laps-1},
   get elapsed(){return elapsed},
   get count(){return count},
   get launchEarly(){return hadGasEarly},
+  get elimTimer(){return elimTimer},
+  get elimRound(){return elimRound},
+  get elimAlive(){return cars.filter(k=>!k.eliminated).length},
+  get elimDanger(){return elimination&&count<=0&&!ended&&elimTimer<=5.0&&me.rank===cars.filter(k=>!k.eliminated).length},
+  get elimResult(){return elimResult},
+  get splitGrace(){return splitGrace},
+  get splitWinnerFirst(){return splitWinnerFirst},
   get ended(){return ended}
  }
 }

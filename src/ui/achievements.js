@@ -13,7 +13,9 @@ export const ACHIEVEMENTS = [
   { id: 'bus_surfer', name: '校车尾流冲浪手', tag: '尾流', desc: '紧跟蓝色北邮校车车尾触发 1.6x 巨型尾流。' },
   { id: 'bike_hopper', name: '单车兔跳达人', tag: '载具', desc: '骑校园单车兔跳越过减速带、陷阱或快递无人车。' },
   { id: 'cat_friend', name: '北邮爱猫骑士', tag: '温情', desc: '文明礼让横穿马路的校园邮猫并收获撸猫好运。' },
-  { id: 'coin_hoarder', name: '金银杏满仓', tag: '收集', desc: '单局攒满 8 枚赛道金银杏币拉满极速加成。' }
+  { id: 'coin_hoarder', name: '金银杏满仓', tag: '收集', desc: '单局攒满 8 枚赛道金银杏币拉满极速加成。' },
+  { id: 'elim_survivor', name: '大逃杀幸存者', tag: '淘汰', desc: '在 6 车淘汰赛中存活到最后，夺得唯一幸存冠军。' },
+  { id: 'nye_firework', name: '2027 跨年见证者', tag: '跨年', desc: '在 2027 跨年烟花天气下完成比赛，或在双人分屏对战中与好友同屏完赛。' }
 ]
 
 export function loadUnlocked() {

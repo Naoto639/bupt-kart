@@ -1,6 +1,6 @@
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {T,V,PI,tau,cos,sin,atan2,hypot,min,max,abs,clamp,random as R,reset,group,box,orb,cyl,mesh,mat,texture,face,floor,sign,instancer,maps} from '../core/engine'
-import {createSkyMaterial,bakeCampusShade,applyShadeToMaterial,createFoliageBaker} from './campus-art'
+import {createSkyMaterial,bakeCampusShade,applyShadeToMaterial,createFoliageBaker,createFireworksSystem} from './campus-art'
 import {createFacadeMaterials,masonryBox,buildWestGate,buildJiaoYi,buildShaheLibrary,buildJiaziBell,buildMaoPlaza,buildShaheSouthGate,buildJiaoSan,buildFutureLibrary,buildBuptGym} from './landmarks'
 import {encodeQr} from '../ui/qr'
 import {buildCampusLife} from './campus-life'
@@ -185,7 +185,7 @@ function architecture(p,mp,sh,nt,add,heroBoxes){
  return {bellRig}
 }
 
-export function scenery(scene,c){
+export function scenery(scene,c,onFireworkBurst=null){
  reset()
  const {at,width:W,length:L}=c,sh=c.campus===1,nt=!!c.night,mp=maps[c.campus],p=group(scene),{add,bake}=instancer(p)
  const foliage=createFoliageBaker(p,nt)
@@ -416,20 +416,22 @@ export function scenery(scene,c){
   fireflies.instanceColor.needsUpdate=true;amb.add(fireflies)
  }
 
- // === Optional Campus Weather Layers (0: Clear, 1: Autumn Rain, 2: First Snow) ===
- let activeWeather=0
+ // === Optional Campus Weather Layers (0: Clear, 1: Autumn Rain, 2: First Snow, 3: 2027 NYE Fireworks) ===
+ let activeWeather=0,lastAmbT=-1
  const rainMesh=new T.InstancedMesh(new T.BoxGeometry(.035,1.45,.035),new T.MeshBasicMaterial({color:0xc8e8ff,transparent:true,opacity:.52}),220)
  const rainData=Array.from({length:220},()=>({ox:(R()-.5)*70,oy:R()*24,oz:(R()-.5)*70,sp:24+R()*10}))
  rainMesh.visible=false;amb.add(rainMesh)
  const snowMesh=new T.InstancedMesh(new T.OctahedronGeometry(.11,0),new T.MeshBasicMaterial({color:0xf4f9ff,transparent:true,opacity:.88}),180)
  const snowData=Array.from({length:180},()=>({ox:(R()-.5)*78,oy:R()*22,oz:(R()-.5)*78,sp:2.0+R()*1.8,sw:1.1+R()*1.8,ph:R()*tau,sc:.6+R()*.7}))
  snowMesh.visible=false;amb.add(snowMesh)
+ const fireworks=createFireworksSystem(amb,c,onFireworkBurst)
 
  function setWeather(w=0){
   activeWeather=w
   rainMesh.visible=w===1
   snowMesh.visible=w===2
-  if(ginkgoLeaves)ginkgoLeaves.visible=w===0
+  fireworks.setActive(w===3)
+  if(ginkgoLeaves)ginkgoLeaves.visible=w===0||w===3
   if(w===1){
    scene.fog.color.setHex(nt?0x081326:0x869bb4)
    scene.fog.density=baseFogDens*1.45
@@ -438,6 +440,10 @@ export function scenery(scene,c){
    scene.fog.color.setHex(nt?0x14223e:0xdce8f6)
    scene.fog.density=baseFogDens*1.38
    grassMat.color.setHex(nt?0x9cb4d6:0xecf4ff)
+  }else if(w===3){
+   scene.fog.color.setHex(nt?(sh?0x0b102d:0x07112b):(sh?0xffcf9a:0xdce6f5))
+   scene.fog.density=baseFogDens*(nt?.82:.92)
+   grassMat.color.setHex(0xffffff)
   }else{
    scene.fog.color.setHex(baseFogHex)
    scene.fog.density=baseFogDens
@@ -446,7 +452,8 @@ export function scenery(scene,c){
  }
 
  return {
-  p,dome,campusLife,setWeather,
+  p,dome,campusLife,fireworks,setWeather,
+  dispose(){fireworks.dispose()},
   get weather(){return activeWeather},
   ringJiaziBell(){bellRingTimer=4.5},
   setShowcase(pos,yaw,on){
@@ -454,10 +461,13 @@ export function scenery(scene,c){
    if(on&&pos){showcaseRig.position.copy(pos);showcaseRig.rotation.y=yaw}
   },
   update(t,cam){
+   const dt=lastAmbT>=0?clamp(t-lastAmbT,.001,.05):.016
+   lastAmbT=t
    sky.uniforms.time.value=t
    if(water)water.material.uniforms.time.value=t
    dome.position.copy(cam.position)
    campusLife.update(t)
+   if(activeWeather===3)fireworks.update(t,dt,cam)
    if(activeWeather===1){
     const cx=cam.position.x,cz=cam.position.z
     for(let i=0;i<rainData.length;i++){

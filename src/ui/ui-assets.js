@@ -42,10 +42,11 @@ export function campusCode(courseData) {
   return `${campus} // ${phase}`
 }
 
-export function formatRank(rank, timeTrial) {
+export function formatRank(rank, timeTrial, total = 6) {
   if (timeTrial) return { main: 'TT', suffix: '', sub: 'SOLO' }
-  const n = Math.max(1, Math.min(6, Math.round(rank || 1)))
-  return { main: String(n), suffix: ['ST', 'ND', 'RD'][n - 1] || 'TH', sub: 'OF 6' }
+  const maxN = Math.max(1, Math.min(6, Math.round(total || 6)))
+  const n = Math.max(1, Math.min(maxN, Math.round(rank || 1)))
+  return { main: String(n), suffix: ['ST', 'ND', 'RD'][n - 1] || 'TH', sub: 'OF ' + maxN }
 }
 
 function fmtDelta(sec) {
@@ -61,7 +62,7 @@ export function computeLiveDelta(runs) {
   if (runs.timeTrial) {
     return runs.ghostPos ? fmtDelta((runs.ghostPos.s - runs.me.s) / refV) : { text: '', tone: '' }
   }
-  const cars = runs.cars || []
+  const cars = (runs.cars || []).filter(c => !c.eliminated)
   if (cars.length < 2) return { text: '', tone: '' }
   const sorted = [...cars].sort((a, b) => (a.finish && b.finish ? a.finish - b.finish : b.s - a.s))
   const idx = sorted.indexOf(runs.me)
@@ -190,7 +191,9 @@ export function drawMinimap(canvas, baseMap, courseData, runs) {
   if (runs.drones) for (const dr of runs.drones) if (dr.life > 0) dot(courseData.at(dr.s), 10.5, '#ff2b56', '#ffdf28', 3)
   if (runs.ghostPos) dot(courseData.at(runs.ghostPos.s), 10.5, runs.ghostIsChallenge ? '#ff64e0' : '#d4fbff', '#0f4be6', 2.5)
   for (const k of [...runs.cars].reverse()) {
-    if (k.i) dot(courseData.at(k.s), 8.5, '#ff2b56', '#020b1f', 2.5)
-    else arrow(courseData.at(k.s), 13.5, '#00e5ff', '#ffffff')
+    if (k.eliminated) continue
+    if (k.playerIdx === 0 || (!runs.splitScreen && !k.i)) arrow(courseData.at(k.s), 13.5, '#00e5ff', '#ffffff')
+    else if (k.playerIdx === 1) arrow(courseData.at(k.s), 13.0, '#ff4fd8', '#ffffff')
+    else dot(courseData.at(k.s), 8.5, '#ff2b56', '#020b1f', 2.5)
   }
 }

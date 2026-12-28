@@ -308,6 +308,18 @@ h1 b{color:var(--cyan);font-weight:900}
 #photoBar button.primary{background:var(--cyan);color:var(--abyss);border-color:#fff}
 body.photo-film #game{filter:contrast(1.08) saturate(1.24) sepia(.18)}
 body.photo-cyber #game{filter:contrast(1.16) saturate(1.38) hue-rotate(-14deg)}
+body.photo-nye #game{filter:contrast(1.10) saturate(1.28) brightness(1.04)}
+#p2Setup{display:flex;flex-direction:column;gap:.42em;padding:.52em .72em;background:linear-gradient(96deg,rgba(4,16,48,.90),rgba(48,14,72,.78));border-left:4px solid #ff4fd8;clip-path:var(--cut-r14)}
+.p2-head{display:flex;align-items:center;gap:.45em;font-size:.68em;color:#ffd0f4}
+.p2-badge{font-family:var(--font-display);font-style:italic;font-size:1.05em;padding:.05em .45em;background:#ff4fd8;color:#050b1f;clip-path:var(--cut-6)}
+.p2-controls{display:grid;grid-template-columns:1.05fr 1fr;gap:.5em;align-items:center}
+.p2-pick{display:flex;align-items:center;gap:.35em;padding:3px 4px;background:var(--plate);border:1.5px solid rgba(255,79,216,.52);clip-path:var(--cut-8)}
+.p2-step{width:1.85em;height:1.95em;display:grid;place-items:center;flex:none;background:rgba(255,79,216,.24);color:#ffd2f5;clip-path:var(--cut-6)}
+.p2-step:hover{background:#ff4fd8;color:#050b1f}
+#p2Avatar{width:1.95em;height:1.95em;flex:none;object-fit:cover;background:#0a255e;border:1.5px solid #ff4fd8;clip-path:var(--cut-6)}
+#p2DriverName{flex:1;min-width:0;font-size:.74em;font-weight:900;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+#p2Vehicles{border-color:rgba(255,79,216,.46)}
+#p2Vehicles button.sel{background:#ff4fd8;color:#050b1f}
 .seg{display:flex;gap:3px;padding:3px;background:var(--plate);border:1.5px solid rgba(0,229,255,.35);clip-path:var(--cut-8)}
 .seg button{flex:1;padding:.46em .24em;font-size:.73em;font-weight:800;color:#9cc8f7;white-space:nowrap;clip-path:var(--cut-6)}
 .seg button.sel{background:var(--cyan);color:var(--abyss)}
@@ -382,6 +394,101 @@ body.photo-cyber #game{filter:contrast(1.16) saturate(1.38) hue-rotate(-14deg)}
   transition:box-shadow .26s ease;
 }
 #ultAura.on{box-shadow:inset 0 0 0 3px rgba(0,229,255,.86),inset 0 0 30px rgba(0,229,255,.26)}
+#ultAura.elim-danger{box-shadow:inset 0 0 0 3px rgba(255,43,86,.88),inset 0 0 34px rgba(255,43,86,.30);animation:pulseDanger .42s infinite alternate}
+
+/* Elimination Mode Top-Edge Micro Pill (strictly inside top 30px, zero central sightline intrusion) */
+#elimHud{
+  position:absolute;top:calc(6px + var(--sat));left:50%;transform:translateX(-50%);z-index:8;
+  height:24px;padding:0 14px;display:inline-flex;align-items:center;gap:10px;
+  background:rgba(3,13,36,.88);border:1.5px solid rgba(0,229,255,.65);color:#fff;
+  clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%);
+  font-size:11.5px;font-weight:900;letter-spacing:.04em;white-space:nowrap;pointer-events:none;
+}
+#elimHud .el-sep{color:rgba(124,247,255,.45)}
+#elimAlive{color:var(--aqua)}
+#elimTime{color:var(--cyan);font-variant-numeric:tabular-nums}
+#elimHud.danger{background:rgba(205,22,58,.94);border-color:#fff;box-shadow:0 0 16px rgba(255,43,86,.75);animation:pulseDanger .38s infinite alternate}
+#elimHud.danger #elimAlive,#elimHud.danger #elimTime{color:#fff}
+
+/* 2P Local Split-Screen Micro HUD (zero backdrop-filter, clean edge anchoring) */
+#hud.split-mode > :not(#splitHud):not(#big){display:none!important}
+#splitHud{position:absolute;inset:0;z-index:6;pointer-events:none}
+#splitDivider{
+  position:absolute;left:0;right:0;top:50%;height:2px;transform:translateY(-50%);z-index:8;
+  background:linear-gradient(90deg,#00e5ff 0%,#ffffff 50%,#ff4fd8 100%);
+  box-shadow:0 0 8px rgba(0,229,255,.78);
+}
+.sp-zone{position:absolute;left:0;right:0;height:50%;overflow:hidden;pointer-events:none}
+.sp-p1{top:0}
+.sp-p2{top:50%}
+.sp-tl{
+  position:absolute;top:10px;left:calc(1.2vw + var(--sal));display:flex;align-items:center;gap:7px;
+  padding:3px 12px 3px 6px;background:rgba(3,13,36,.84);clip-path:var(--cut-r10,var(--cut-r8));
+  font-size:12px;font-weight:900;white-space:nowrap;
+}
+.sp-p1 .sp-tl{top:calc(10px + var(--sat));border-left:3.5px solid #00e5ff}
+.sp-p2 .sp-tl{top:10px;border-left:3.5px solid #ff4fd8}
+.sp-tag{font-family:var(--font-display);font-style:italic;font-size:11px;padding:1px 6px;clip-path:var(--cut-6)}
+.sp-p1 .sp-tag{background:#00e5ff;color:#020b1f}
+.sp-p2 .sp-tag{background:#ff4fd8;color:#020b1f}
+.sp-drv{color:#fff;max-width:74px;overflow:hidden;text-overflow:ellipsis}
+.sp-rk{font-family:var(--font-display);font-style:italic;color:var(--cyan);font-size:13px}
+.sp-p2 .sp-rk{color:#ffba1a}
+.sp-lap{color:#cde8ff;font-size:11px}
+.sp-spd{font-family:var(--font-display);font-style:italic;color:#fff;font-variant-numeric:tabular-nums;font-size:13px}
+.sp-tr{
+  position:absolute;right:calc(1.2vw + var(--sar));display:flex;align-items:center;gap:6px;
+}
+.sp-p1 .sp-tr{top:calc(42px + var(--sat))}
+.sp-p2 .sp-tr{top:10px}
+.sp-item,.sp-ult{
+  height:24px;font-size:11px;font-weight:900;position:relative;overflow:hidden;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:5px;padding:0 10px;
+  background:rgba(3,13,36,.86);border:1.5px solid rgba(0,229,255,.52);color:#fff;
+  clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%);
+}
+.sp-p2 .sp-item,.sp-p2 .sp-ult{border-color:rgba(255,79,216,.58)}
+.sp-item .sp-ic{display:grid;place-items:center;color:var(--cyan)}
+.sp-p2 .sp-item .sp-ic{color:#ff86e6}
+.sp-item .sp-ic svg{width:12px;height:12px}
+.sp-item.ready{background:rgba(12,48,136,.92);border-color:#fff}
+.sp-p2 .sp-item.ready{background:rgba(128,22,96,.92);border-color:#fff}
+.sp-ult{min-width:118px;justify-content:center}
+.sp-ult-fill{position:absolute;left:0;top:0;bottom:0;width:0%;z-index:0;background:linear-gradient(90deg,#0f4be6,#00e5ff)}
+.sp-p2 .sp-ult-fill{background:linear-gradient(90deg,#c82896,#ffba1a)}
+.sp-ult-txt{position:relative;z-index:1;text-shadow:0 1px 3px rgba(2,11,31,.92)}
+.sp-ult.ready{border-color:#fff}
+.sp-drift{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.12)}
+.sp-drift i{display:block;height:100%;width:0%;background:var(--cyan)}
+.sp-notice{
+  position:absolute;left:50%;top:10px;transform:translateX(-50%);
+  padding:2px 12px;background:rgba(3,13,36,.86);border-left:3px solid var(--cyan);color:#fff;
+  font-size:11.5px;font-weight:900;white-space:nowrap;clip-path:var(--cut-8);
+}
+.sp-p2 .sp-notice{border-left-color:#ff4fd8}
+.sp-notice:empty{display:none}
+#splitKeysHint{
+  position:absolute;left:50%;top:calc(50% - 26px);transform:translateX(-50%);z-index:9;
+  padding:3px 14px;background:rgba(2,11,31,.90);border:1px solid rgba(124,247,255,.55);
+  color:#d8f4ff;font-size:11px;font-weight:800;white-space:nowrap;clip-path:var(--cut-8);
+  transition:opacity .45s ease;
+}
+#splitKeysHint b.k1{color:#00e5ff}
+#splitKeysHint b.k2{color:#ff72e4}
+#splitKeysHint.fade{opacity:0}
+#splitGrace{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:10;
+  padding:4px 18px;background:rgba(205,22,58,.95);border:1.5px solid #fff;color:#fff;
+  font-size:12px;font-weight:900;letter-spacing:.04em;white-space:nowrap;clip-path:var(--cut-8);
+}
+.vs-grid{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1fr;gap:.55em;margin:.52em 0 .65em}
+.vs-card{background:rgba(8,28,74,.86);padding:.55em .75em;clip-path:var(--cut-r10,var(--cut-r8))}
+.vs-card.vs-p1{border-left:4px solid #00e5ff}
+.vs-card.vs-p2{border-left:4px solid #ff4fd8}
+.vs-card.vs-win{box-shadow:inset 0 0 0 1.5px rgba(255,223,56,.85);background:rgba(16,46,112,.92)}
+.vs-head{display:flex;align-items:center;justify-content:space-between;gap:.4em;font-size:.82em;font-weight:900;color:#fff}
+.vs-meta{font-size:.70em;color:#a8d6ff;margin-top:.22em;line-height:1.5;font-weight:700}
+.board .row.p2Row{background:linear-gradient(90deg,rgba(255,79,216,.24),rgba(104,24,116,.58));border-left:4px solid #ff4fd8;color:#fff}
 
 /* 30px ultra-restrained top-edge ultimate micro-ribbon */
 #ultRibbon{
@@ -872,13 +979,27 @@ body.photo-cyber #game{filter:contrast(1.16) saturate(1.38) hue-rotate(-14deg)}
         </button>
         <button class="arrowBtn" id="next" aria-label="下一条赛道"></button>
       </div>
-      <div class="segRow">
-        <div id="modes" class="seg"><button>竞速赛</button><button>计时赛</button><button>4站杯赛</button></div>
-        <div id="hazardsToggle" class="seg"><button>机关开</button><button>机关关</button></div>
+      <div class="segRow full">
+        <div id="modes" class="seg"><button>竞速赛</button><button>计时赛</button><button>4站杯赛</button><button>淘汰赛</button><button>双人分屏</button></div>
+      </div>
+      <div id="p2Setup" class="off">
+        <div class="p2-head"><span class="p2-badge">P2</span><span>下半屏对战车手与载具</span></div>
+        <div class="p2-controls">
+          <div class="p2-pick">
+            <button type="button" id="p2Prev" class="p2-step" aria-label="P2 上一位车手"></button>
+            <img id="p2Avatar" alt="P2 车手">
+            <span id="p2DriverName">09 奶龙</span>
+            <button type="button" id="p2Next" class="p2-step" aria-label="P2 下一位车手"></button>
+          </div>
+          <div id="p2Vehicles" class="seg"><button>卡丁车</button><button>校园单车</button><button>电动车</button></div>
+        </div>
       </div>
       <div class="segRow dual">
         <div id="difficulty" class="seg"><button>休闲 50CC</button><button>校队 100CC</button><button>卷王 150CC</button></div>
-        <div id="weather" class="seg"><button>晴朗</button><button>秋雨</button><button>初雪</button></div>
+        <div id="hazardsToggle" class="seg"><button>机关开</button><button>机关关</button></div>
+      </div>
+      <div class="segRow full">
+        <div id="weather" class="seg"><button>晴朗</button><button>秋雨</button><button>初雪</button><button>跨年烟花</button></div>
       </div>
       <div id="challengeBanner" class="off">
         <span id="challengeTxt">好友幽灵挑战就绪</span>
@@ -896,7 +1017,7 @@ body.photo-cyber #game{filter:contrast(1.16) saturate(1.38) hue-rotate(-14deg)}
         <button data-tab="0" class="sel">车手技能档案 (6)</button>
         <button data-tab="1">北邮 7 大道具</button>
         <button data-tab="2">校园机关与操控</button>
-        <button data-tab="3">生涯成就 (10)</button>
+        <button data-tab="3">生涯成就 (12)</button>
       </div>
       <div id="arcBody"></div>
     </div>
@@ -933,6 +1054,50 @@ body.photo-cyber #game{filter:contrast(1.16) saturate(1.38) hue-rotate(-14deg)}
   <div id="ultRibbon" aria-live="polite">
     <span id="ultRibbonTag">大招</span>
     <span id="ultRibbonTxt"></span>
+  </div>
+
+  <!-- Elimination Mode Top-Edge Compact Survival Countdown -->
+  <div id="elimHud" class="off">
+    <span id="elimAlive">存活 6/6</span>
+    <span class="el-sep">|</span>
+    <span id="elimTime">淘汰 20.0s</span>
+  </div>
+
+  <!-- 2P Split-Screen Dedicated Dual-Zone Micro HUD -->
+  <div id="splitHud" class="off">
+    <div id="splitDivider" aria-hidden="true"></div>
+    <div id="splitKeysHint"><b class="k1">P1</b> WASD + Space/LShift 漂移 + E 道具 + Q 大招 &nbsp;|&nbsp; <b class="k2">P2</b> 方向键 + RShift/0 漂移 + Enter/. 道具 + / 大招</div>
+    <div id="splitGrace" class="off"></div>
+    <div class="sp-zone sp-p1">
+      <div class="sp-tl">
+        <span class="sp-tag">P1</span>
+        <span class="sp-drv" id="p1Drv">奶蛙</span>
+        <span class="sp-rk" id="p1Rk">1ST/6</span>
+        <span class="sp-lap" id="p1Lap">LAP 1/3</span>
+        <span class="sp-spd" id="p1Spd">0 KM/H</span>
+      </div>
+      <div class="sp-notice" id="p1Notice"></div>
+      <div class="sp-tr">
+        <div class="sp-item" id="p1Item"><span class="sp-ic" id="p1ItemIc"></span><span id="p1ItemTxt">道具</span></div>
+        <div class="sp-ult" id="p1Ult"><div class="sp-ult-fill" id="p1UltFill"></div><span class="sp-ult-txt" id="p1UltTxt">大招 35%</span></div>
+      </div>
+      <div class="sp-drift"><i id="p1Drift"></i></div>
+    </div>
+    <div class="sp-zone sp-p2">
+      <div class="sp-tl">
+        <span class="sp-tag">P2</span>
+        <span class="sp-drv" id="p2Drv">奶龙</span>
+        <span class="sp-rk" id="p2Rk">2ND/6</span>
+        <span class="sp-lap" id="p2Lap">LAP 1/3</span>
+        <span class="sp-spd" id="p2Spd">0 KM/H</span>
+      </div>
+      <div class="sp-notice" id="p2Notice"></div>
+      <div class="sp-tr">
+        <div class="sp-item" id="p2Item"><span class="sp-ic" id="p2ItemIc"></span><span id="p2ItemTxt">道具</span></div>
+        <div class="sp-ult" id="p2Ult"><div class="sp-ult-fill" id="p2UltFill"></div><span class="sp-ult-txt" id="p2UltTxt">大招 35%</span></div>
+      </div>
+      <div class="sp-drift"><i id="p2Drift"></i></div>
+    </div>
   </div>
 
   <!-- Single-row top-edge warnings stack -->

@@ -334,3 +334,379 @@ export function createFoliageBaker(parent, nt) {
     }
   }
 }
+
+// === 4. 2027 NYE Sky Fireworks System (v1.8: 1 DrawCall pre-allocated BufferGeometry/Points, zero per-frame GC!) ===
+const FW_PALETTES = [
+  [0xffdf4a, 0xfff7d6], // Imperial Gold & Pearl
+  [0xff3366, 0xffd24a], // Crimson & Gold
+  [0x28f4ff, 0xc86bff], // Cyber Cyan & Violet
+  [0xff62d8, 0xffe46b], // Festive Magenta & Warm Gold
+  [0xff9224, 0x4ef6ff], // Amber & Electric Aqua
+  [0x4bffa5, 0xffdf4a]  // Emerald & Starlight Gold
+]
+
+export function createFireworksSystem(parent, c, onBurst = null) {
+  const MAX_SHELLS = 7
+  const TRAIL_N = 8 // 1 rocket head + 7 trail sparks
+  const BURST_N = 56 // Fibonacci-sphere chrysanthemum burst stars
+  const PER_SHELL = TRAIL_N + BURST_N // 64
+  const AMBIENT_N = 96 // Floating festive gold/crimson/cyan sky shimmer confetti
+  const TOTAL = MAX_SHELLS * PER_SHELL + AMBIENT_N // 544 vertices total
+  const nt = !!(c && c.night)
+  const rng = prng((c && c.campus ? 20271 : 20270) + (nt ? 7 : 0))
+
+  const positions = new Float32Array(TOTAL * 3)
+  const colors = new Float32Array(TOTAL * 3)
+  const sizes = new Float32Array(TOTAL)
+  const alphas = new Float32Array(TOTAL)
+
+  const geo = new T.BufferGeometry()
+  const posAttr = new T.BufferAttribute(positions, 3)
+  const colAttr = new T.BufferAttribute(colors, 3)
+  const sizeAttr = new T.BufferAttribute(sizes, 1)
+  const alphaAttr = new T.BufferAttribute(alphas, 1)
+  posAttr.setUsage(T.DynamicDrawUsage)
+  colAttr.setUsage(T.DynamicDrawUsage)
+  sizeAttr.setUsage(T.DynamicDrawUsage)
+  alphaAttr.setUsage(T.DynamicDrawUsage)
+  geo.setAttribute('position', posAttr)
+  geo.setAttribute('color', colAttr)
+  geo.setAttribute('aSize', sizeAttr)
+  geo.setAttribute('aAlpha', alphaAttr)
+
+  const mat = new T.ShaderMaterial({
+    uniforms: { uNight: { value: nt ? 1.0 : 0.0 } },
+    transparent: true,
+    depthWrite: false,
+    blending: nt ? T.AdditiveBlending : T.NormalBlending,
+    vertexShader: `
+      attribute float aSize;
+      attribute float aAlpha;
+      attribute vec3 color;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main(){
+        vColor = color;
+        vAlpha = aAlpha;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(aSize * (520.0 / max(12.0, -mv.z)), 2.8, 42.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform float uNight;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main(){
+        if (vAlpha <= 0.01) discard;
+        vec2 p = gl_PointCoord - 0.5;
+        float d = length(p) * 2.0;
+        if (d > 1.0) discard;
+        float core = smoothstep(0.55, 0.0, d);
+        float halo = pow(max(0.0, 1.0 - d), uNight > 0.5 ? 1.65 : 1.25);
+        vec3 col = mix(vColor, vec3(1.0, 0.99, 0.94), core * (uNight > 0.5 ? 0.72 : 0.45));
+        float alpha = clamp((halo * 0.85 + core * 0.55) * vAlpha, 0.0, 1.0);
+        gl_FragColor = vec4(col, alpha);
+      }`
+  })
+
+  const points = new T.Points(geo, mat)
+  points.frustumCulled = false
+  points.visible = false
+  parent.add(points)
+
+  // Pre-compute unit Fibonacci sphere directions (zero allocations during burst!)
+  const sphereDirs = new Float32Array(BURST_N * 3)
+  const goldenAng = PI * (3 - Math.sqrt(5))
+  for (let i = 0; i < BURST_N; i++) {
+    const y = 1 - ((i + 0.5) / BURST_N) * 2
+    const rad = Math.sqrt(max(0, 1 - y * y))
+    const theta = goldenAng * i
+    sphereDirs[i * 3] = cos(theta) * rad
+    sphereDirs[i * 3 + 1] = y
+    sphereDirs[i * 3 + 2] = sin(theta) * rad
+  }
+
+  // Reusable per-shell particle state (fixed memory pool)
+  const shells = Array.from({ length: MAX_SHELLS }, (_, si) => ({
+    state: 'idle', // 'idle' | 'rise' | 'burst'
+    wait: 0.2 + si * 0.42,
+    age: 0,
+    maxAge: 2.5,
+    x: 0, y: -999, z: 0,
+    vx: 0, vy: 0, vz: 0,
+    targetY: 32,
+    pal: si % FW_PALETTES.length,
+    px: new Float32Array(BURST_N),
+    py: new Float32Array(BURST_N),
+    pz: new Float32Array(BURST_N),
+    pvx: new Float32Array(BURST_N),
+    pvy: new Float32Array(BURST_N),
+    pvz: new Float32Array(BURST_N),
+    pTwinkle: new Float32Array(BURST_N),
+    pSize: new Float32Array(BURST_N)
+  }))
+
+  const ambient = Array.from({ length: AMBIENT_N }, (_, i) => ({
+    ox: (rng() - 0.5) * 92,
+    oy: 5 + rng() * 24,
+    oz: (rng() - 0.5) * 92,
+    sp: 0.75 + rng() * 1.45,
+    sw: 0.9 + rng() * 1.9,
+    ph: rng() * tau,
+    sz: (nt ? 0.52 : 0.72) + rng() * 0.42,
+    hex: [0xffdf4a, 0xff4070, 0x38f5ff, 0xd478ff, 0xffa62b][i % 5]
+  }))
+
+  const fwd = new T.Vector3(0, 0, -1)
+  const right = new T.Vector3(1, 0, 0)
+  const tmpCol = new T.Color()
+  const tmpCol2 = new T.Color()
+
+  let active = false, seeded = false, disposed = false, sfxCool = 0, lastT = -1
+
+  function hideRange(startIdx, count) {
+    for (let i = 0; i < count; i++) {
+      const idx = startIdx + i
+      positions[idx * 3 + 1] = -999
+      alphas[idx] = 0
+      sizes[idx] = 0
+    }
+  }
+
+  function pickSkyAnchor(cam, slotIdx) {
+    const cx = cam ? cam.position.x : 0
+    const cy = cam ? cam.position.y : 2
+    const cz = cam ? cam.position.z : 0
+    if (cam && typeof cam.getWorldDirection === 'function') {
+      cam.getWorldDirection(fwd)
+      fwd.y = 0
+      const len = Math.hypot(fwd.x, fwd.z)
+      if (len > 0.01) { fwd.x /= len; fwd.z /= len } else { fwd.set(0, 0, -1) }
+    } else {
+      fwd.set(0, 0, -1)
+    }
+    right.set(-fwd.z, 0, fwd.x)
+    const dist = 64 + rng() * 54
+    const spread = ((slotIdx % 5) - 2) * 14 + (rng() - 0.5) * 14
+    return {
+      x: cx + fwd.x * dist + right.x * spread,
+      y0: max(6, cy + 5),
+      targetY: max(19, cy + 16 + rng() * 14),
+      z: cz + fwd.z * dist + right.z * spread
+    }
+  }
+
+  function triggerBurst(sh, playSfx) {
+    sh.state = 'burst'
+    sh.age = 0
+    sh.maxAge = 2.25 + rng() * 0.75
+    const baseSpeed = 13.5 + rng() * 7.5
+    for (let i = 0; i < BURST_N; i++) {
+      const ring = i % 3 === 0 ? 0.58 : 1.0
+      const spd = baseSpeed * ring * (0.86 + rng() * 0.28)
+      sh.px[i] = sh.x
+      sh.py[i] = sh.y
+      sh.pz[i] = sh.z
+      sh.pvx[i] = sphereDirs[i * 3] * spd
+      sh.pvy[i] = sphereDirs[i * 3 + 1] * spd + 2.2
+      sh.pvz[i] = sphereDirs[i * 3 + 2] * spd
+      sh.pTwinkle[i] = rng() * tau
+      sh.pSize[i] = (nt ? 2.15 : 2.35) * (ring < 1 ? 0.90 : 1.15) * (0.85 + rng() * 0.35)
+    }
+    if (playSfx && onBurst && sfxCool <= 0) {
+      sfxCool = 0.95
+      onBurst()
+    }
+  }
+
+  function launchShell(sh, cam, slotIdx, instantBurstFrac = -1) {
+    const anchor = pickSkyAnchor(cam, slotIdx)
+    sh.pal = instantBurstFrac >= 0 ? (slotIdx % FW_PALETTES.length) : Math.floor(rng() * FW_PALETTES.length)
+    sh.x = anchor.x
+    sh.y = instantBurstFrac >= 0 ? anchor.targetY : anchor.y0
+    sh.z = anchor.z
+    sh.targetY = anchor.targetY
+    sh.vx = (rng() - 0.5) * 3.2
+    sh.vy = 26 + rng() * 9
+    sh.vz = (rng() - 0.5) * 3.2
+    if (instantBurstFrac >= 0) {
+      triggerBurst(sh, false)
+      // Pre-step burst smoothly so first rendered frame already displays blooming fireworks!
+      const stepDt = instantBurstFrac * sh.maxAge * 0.42
+      const steps = 10, hdt = stepDt / steps
+      for (let k = 0; k < steps; k++) {
+        sh.age += hdt
+        const drag = Math.exp(-1.55 * hdt)
+        for (let i = 0; i < BURST_N; i++) {
+          sh.pvx[i] *= drag; sh.pvy[i] = sh.pvy[i] * drag - 5.2 * hdt; sh.pvz[i] *= drag
+          sh.px[i] += sh.pvx[i] * hdt; sh.py[i] += sh.pvy[i] * hdt; sh.pz[i] += sh.pvz[i] * hdt
+        }
+      }
+    } else {
+      sh.state = 'rise'
+      sh.age = 0
+    }
+  }
+
+  function setActive(on) {
+    active = !!on && !disposed
+    points.visible = active
+    if (!active) {
+      seeded = false
+      hideRange(0, TOTAL)
+      posAttr.needsUpdate = true
+      alphaAttr.needsUpdate = true
+    } else {
+      seeded = false
+    }
+  }
+
+  function update(t, dt, cam) {
+    if (!active || disposed) return
+    const step = dt > 0 ? clamp(dt, 0.001, 0.05) : (lastT >= 0 ? clamp(t - lastT, 0.001, 0.05) : 0.016)
+    lastT = t
+    sfxCool = max(0, sfxCool - step)
+
+    if (!seeded) {
+      seeded = true
+      for (let si = 0; si < MAX_SHELLS; si++) {
+        if (si < 3) launchShell(shells[si], cam, si, 0.25 + si * 0.22)
+        else if (si < 5) launchShell(shells[si], cam, si, -1)
+        else { shells[si].state = 'idle'; shells[si].wait = 0.45 + (si - 4) * 0.55 }
+      }
+    }
+
+    const drag = Math.exp(-1.55 * step)
+    for (let si = 0; si < MAX_SHELLS; si++) {
+      const sh = shells[si]
+      const base = si * PER_SHELL
+      const [hexA, hexB] = FW_PALETTES[sh.pal]
+      tmpCol.setHex(hexA)
+      tmpCol2.setHex(hexB)
+
+      if (sh.state === 'idle') {
+        sh.wait -= step
+        hideRange(base, PER_SHELL)
+        if (sh.wait <= 0) launchShell(sh, cam, si, -1)
+        continue
+      }
+
+      if (sh.state === 'rise') {
+        sh.age += step
+        sh.x += sh.vx * step
+        sh.y += sh.vy * step
+        sh.z += sh.vz * step
+        sh.vy = max(12, sh.vy - 9.5 * step)
+
+        // Draw rocket head + glowing ascending trail
+        for (let j = 0; j < TRAIL_N; j++) {
+          const idx = base + j
+          const lag = j * 0.032
+          positions[idx * 3] = sh.x - sh.vx * lag
+          positions[idx * 3 + 1] = sh.y - sh.vy * lag
+          positions[idx * 3 + 2] = sh.z - sh.vz * lag
+          colors[idx * 3] = j === 0 ? 1.0 : tmpCol2.r
+          colors[idx * 3 + 1] = j === 0 ? 0.96 : tmpCol2.g
+          colors[idx * 3 + 2] = j === 0 ? 0.78 : tmpCol2.b
+          sizes[idx] = j === 0 ? (nt ? 2.2 : 2.5) : max(0.45, (1.5 - j * 0.16))
+          alphas[idx] = j === 0 ? 1.0 : max(0.08, 0.78 - j * 0.10)
+        }
+        hideRange(base + TRAIL_N, BURST_N)
+        if (sh.y >= sh.targetY || sh.age >= 1.15) triggerBurst(sh, true)
+        continue
+      }
+
+      // Burst state: spherical bloom with gravity arc & glittering fade-out
+      sh.age += step
+      const frac = sh.age / sh.maxAge
+      hideRange(base, TRAIL_N)
+      if (frac >= 1) {
+        hideRange(base + TRAIL_N, BURST_N)
+        sh.state = 'idle'
+        sh.wait = 0.25 + rng() * 0.75
+        continue
+      }
+
+      const fade = frac < 0.12 ? (frac / 0.12) : Math.pow(1 - (frac - 0.12) / 0.88, 1.35)
+      for (let i = 0; i < BURST_N; i++) {
+        sh.pvx[i] *= drag
+        sh.pvy[i] = sh.pvy[i] * drag - 5.2 * step
+        sh.pvz[i] *= drag
+        sh.px[i] += sh.pvx[i] * step
+        sh.py[i] += sh.pvy[i] * step
+        sh.pz[i] += sh.pvz[i] * step
+
+        const idx = base + TRAIL_N + i
+        positions[idx * 3] = sh.px[i]
+        positions[idx * 3 + 1] = sh.py[i]
+        positions[idx * 3 + 2] = sh.pz[i]
+        const useB = (i % 3 === 0)
+        const cObj = useB ? tmpCol2 : tmpCol
+        colors[idx * 3] = cObj.r
+        colors[idx * 3 + 1] = cObj.g
+        colors[idx * 3 + 2] = cObj.b
+        const twinkle = 0.68 + 0.32 * sin(t * 16 + sh.pTwinkle[i])
+        sizes[idx] = sh.pSize[i] * (0.65 + 0.55 * (1 - frac * 0.5))
+        alphas[idx] = clamp(fade * twinkle * (nt ? 1.0 : 0.92), 0, 1)
+      }
+    }
+
+    // Ambient festive gold/crimson/cyan floating celebration shimmer around camera
+    const cx = cam ? cam.position.x : 0
+    const cz = cam ? cam.position.z : 0
+    const ambBase = MAX_SHELLS * PER_SHELL
+    for (let i = 0; i < AMBIENT_N; i++) {
+      const d = ambient[i]
+      const idx = ambBase + i
+      const y = 3.5 + (((d.oy - t * d.sp) % 24) + 24) % 24
+      const wx = cx + ((((d.ox + sin(t * d.sw + d.ph) * 3.0) % 92) + 92) % 92) - 46
+      const wz = cz + ((((d.oz + cos(t * d.sw * 0.85 + d.ph) * 3.0) % 92) + 92) % 92) - 46
+      positions[idx * 3] = wx
+      positions[idx * 3 + 1] = y
+      positions[idx * 3 + 2] = wz
+      tmpCol.setHex(d.hex)
+      colors[idx * 3] = tmpCol.r
+      colors[idx * 3 + 1] = tmpCol.g
+      colors[idx * 3 + 2] = tmpCol.b
+      const shimmer = 0.45 + 0.55 * sin(t * 7.5 + d.ph)
+      sizes[idx] = d.sz * (nt ? 1.0 : 1.35)
+      alphas[idx] = shimmer * (nt ? 0.82 : 0.74)
+    }
+
+    posAttr.needsUpdate = true
+    colAttr.needsUpdate = true
+    sizeAttr.needsUpdate = true
+    alphaAttr.needsUpdate = true
+  }
+
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    active = false
+    points.visible = false
+    parent.remove(points)
+    geo.dispose()
+    mat.dispose()
+  }
+
+  return {
+    points,
+    setActive,
+    update,
+    dispose,
+    get active() { return active },
+    get disposed() { return disposed },
+    get maxParticles() { return TOTAL },
+    get activeShells() {
+      let n = 0
+      for (const s of shells) if (s.state !== 'idle') n++
+      return n
+    },
+    get activeParticles() {
+      if (!active || disposed) return 0
+      let n = 0
+      for (let i = 0; i < TOTAL; i++) if (alphas[i] > 0.02) n++
+      return n
+    }
+  }
+}

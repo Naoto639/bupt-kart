@@ -4,7 +4,7 @@
   "description": "北邮飞车 | BUPT KART - 北京邮电大学双校区 3D 竞速游戏",
   "scripts": {
     "build": "node scripts/build.cjs",
-    "test": "node scripts/build.cjs && node tests/ui-test.cjs && node tests/road-test.cjs && node tests/audit.cjs && node tests/prove.cjs"
+    "test": "node scripts/build.cjs && node tests/ui-test.cjs && node tests/road-test.cjs && node tests/audit.cjs && node tests/prove.cjs && node tests/v18-test.cjs"
   },
   "type": "commonjs",
   "dependencies": {

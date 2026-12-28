@@ -357,12 +357,35 @@ const CUE_SFX={
  meow:[[780,0,.11,'triangle',.20,1040],[1020,.08,.16,'sine',.22,680]],
  whoosh:[[460,0,.18,'sine',.14,160],[920,.02,.14,'triangle',.08,280]],
  throwLeaf:[[520,0,.09,'triangle',.18,980]],
- shutter:[[1800,0,.03,'square',.16,600],[1200,.04,.05,'triangle',.14,420]]
+ shutter:[[1800,0,.03,'square',.16,600],[1200,.04,.05,'triangle',.14,420]],
+ elimTick:[[1046,0,.055,'triangle',.16,880]],
+ elimOut:[[240,0,.36,'sawtooth',.24,58],[620,.04,.22,'triangle',.17,220],[1480,.02,.12,'sine',.10,980]]
 }
 
 export function sound(key){
  if(!ctx||!on)return
  const t=ctx.currentTime
+ if(key==='firework'){
+  // Restrained celebratory NYE firework whistle + warm burst pop + crystalline sparkle chimes (peak <= 0.16)
+  tone(420+Math.random()*140,t,.15,'sine',.052,1180+Math.random()*260)
+  tone(128+Math.random()*24,t+.11,.19,'sine',.135,48)
+  const sp=[1660,2217,2637,3136]
+  for(let i=0;i<3;i++){
+   const f=sp[(i+Math.floor(Math.random()*4))%4]
+   tone(f,t+.13+i*.045,.13,'sine',.045,f*.86)
+  }
+  if(driftSrc?.buffer&&typeof ctx.createBufferSource==='function'&&ctx.createBiquadFilter){
+   const src=ctx.createBufferSource(),flt=ctx.createBiquadFilter(),env=ctx.createGain()
+   src.buffer=driftSrc.buffer
+   flt.type='bandpass';flt.frequency.setValueAtTime(1650,t+.11);flt.Q.value=1.1
+   env.gain.setValueAtTime(.001,t+.11)
+   env.gain.linearRampToValueAtTime(.11,t+.125)
+   env.gain.exponentialRampToValueAtTime(.001,t+.36)
+   src.connect(flt).connect(env).connect(gain)
+   src.start(t+.11);src.stop(t+.38)
+  }
+  return
+ }
  if(CUE_SFX[key]){for(const [f,dt,d,tp,v,ef] of CUE_SFX[key])tone(f,t+dt,d,tp,v,ef);return}
  if(key==='drift3'){[880,1175,1568].forEach((f,i)=>tone(f,t+i*.045,.16,'triangle',.26,f*1.08));return}
  if(key==='roulette'){tone(940+Math.random()*280,t,.04,'triangle',.14);return}
